@@ -58,9 +58,21 @@ CUDA 13.3。**实测 device-to-device copy 带宽 314 GB/s**（读+写合计，�
 **两处改动带来 2.25×**：
 
 1. **global 读向量化**：A 用 `float4` 一次读 4 个（读指令数 1/4）；W 用 `uint32` 一次读 8 个 nibble（读指令数 1/8）。
-2. **shared padding 消 bank conflict**：v1 的 `As[64][32]` 行宽恰好 32 个 float = 32 个 bank，同列读取必然 8-way conflict；`As[BM][BK+1]` 让行宽变 33，列访问自然错开 bank。`Ws[BK][BN+1]` 同理。
+2. **shared padding 消 bank conflict**：见下节判据。
 
-**注意「向量读、标量写」**：`float4` 读 global 要求 16 字节对齐（K 是 4 的倍数天然满足）；但写进带 padding 的 shared 后地址不再对齐，所以拆成 4 个标量写。这是刻意取舍。
+### bank conflict 判据
+
+**规则**：bank 号 = `(shared 内字节地址 / 4) % 32`；同一 warp 内**落在同一 bank 的线程数 = 冲突路数**（同一地址的多线程是 broadcast，不算冲突）。
+
+**为什么 `BK+1` 有效**（A 的读侧 `As[ty*TM+i][kk]`，同 warp 内 ty=0..3）：行距 32 → 相邻 ty 地址差 `8*32=256`，`256%32=0` → 4 个 ty 全落 bank 0 → **4-way**；行距 33 → 差 `8*33=264`，`264%32=8` → ty 落在 bank 0/8/16/24 → **无冲突**。
+
+**为什么 `BN+1` 有效**（W 的写侧 `dequant8_store`，同 warp 内 nn=0..7、kg=0..3）：行距 64 → `8*64=512`，`512%32=0` → 4 个 kg 全落同一组 bank → **4-way**；行距 65 → 错开 → **无冲突**。
+
+**padding 救不了的情况**（W 的读侧 `Ws[kk][tx*TN+j]`，tx=0..7 步长 8）：冲突来自**行内列间距**（tx 与 tx+4 同 bank），改行距无效 → **恒为 2-way**。
+
+**一句话**：padding 只改「行与行」的距离；冲突来自「行内列间距」时它帮不上忙。
+
+**注意「向量读、标量写」**：`float4` 读 global 要求 16 字节对齐（K 是 4 的倍数天然满足）；但写进带 padding 的 shared 后地址不再对齐，所以拆成 4 个标量写。若改成无 padding 的 `As[BM][BK]` 则可 `float4` 写，但读侧会退化为 4-way —— 这是二选一的取舍。
 
 **v2 剩余瓶颈**：0.41 ms 下瓶颈已转移到「标量 FMA 指令数」——每个线程每 kk 做 64 次 FMA，峰值算力利用率约 34%。再往上只能靠 tensor core，即 v3 的 `mma.sync`。
 
