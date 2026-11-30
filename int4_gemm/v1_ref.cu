@@ -169,7 +169,7 @@ int main(int argc, char **argv)
     float scale_ref = max_abs(hCfp, (size_t)M * N);
 
     printf("--- 正确性 ---\n");
-    printf("kernel vs 反量化参考 max|diff| = %.4e  (应接近 0)\n", err_kernel);
+    printf("kernel vs 反量化参考 max|diff| = %.4e\n", err_kernel);
     printf("量化误差 vs fp32 参考   max|diff| = %.4e  (相对 %.2f%%)\n",
            err_quant, 100.0f * err_quant / scale_ref);
     printf("--- 性能 ---\n");

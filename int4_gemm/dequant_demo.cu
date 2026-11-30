@@ -2,7 +2,7 @@
 // @GitHub: https://github.com/brookdach86-stack
 // @Note: 本代码为原创，转载请注明来源。
 //
-// int4 反解「教具」：不跑 GPU，只打印数字，让你看着数据把 TODO 2 那 3 行吃透。
+// int4 反解演示：不跑 GPU，只打印数字，逐字节展示打包/解包过程。
 // 编译运行：build.bat dequant_demo
 
 #include "common.cuh"
@@ -30,7 +30,7 @@ int main()
     float s = scales[0];
     printf("group 0 的 scale = amax/7 = 0.49/7 = %.4f\n\n", s);
 
-    printf("先看「打包」：8 个权重 -> 4 个字节\n");
+    printf("打包：8 个权重 -> 4 个字节\n");
     printf("  k |   原始 w | q=round(w/s) | q+8 (存进字节的值)\n");
     printf(" ---+----------+--------------+------------------\n");
     for (int k = 0; k < 8; ++k)
@@ -53,7 +53,7 @@ int main()
         printf("   -> 高4位=%2d  低4位=%2d\n", (byte >> 4) & 0xF, byte & 0xF);
     }
 
-    printf("\n现在用 v1.cu 里 TODO 2 的三行反解，逐个还原：\n");
+    printf("\n按反解公式逐个还原：\n");
     printf("  k | byte=Wpack[k/2] | k奇偶 | q=(byte&0xF)或(byte>>4) | (q-8)*s | 原始 w\n");
     printf(" ---+-----------------+-------+------------------------+--------+----------\n");
     for (int k = 0; k < 8; ++k)

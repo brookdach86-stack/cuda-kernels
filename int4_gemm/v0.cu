@@ -3,9 +3,9 @@
 // @Note: 本代码为原创，转载请注明来源。基于学习路径迭代：CSAPP Lab → CUDA Kernel → Triton → LLM Inference
 //
 // W4A16 GEMM v0（地基版）：每线程算一个输出元素，边算边从 int4 解包反量化。
-// 这是最慢但最容易验证正确的基线。后续 v1/v2/v3 由首席在此基础上迭代：
+// 最慢但最容易验证正确的基线。迭代路线：
 //   v1：shared memory 分块 + 反量化结果暂存
-//   v2：向量化加载 int4（一次读 8 个 nibble）+ 寄存器复用
+//   v2：向量化加载（float4 读 A、uint32 一次解 8 nibble）+ shared padding
 //   v3：mma.sync m16n8k64 s4 PTX（真正的 int4 张量核）
 
 #include "common.cuh"
@@ -99,7 +99,7 @@ int main(int argc, char **argv)
     float scale_ref = max_abs(hCfp, (size_t)M * N);
 
     printf("--- 正确性 ---\n");
-    printf("kernel vs 反量化参考 max|diff| = %.4e  (应接近 0)\n", err_kernel);
+    printf("kernel vs 反量化参考 max|diff| = %.4e\n", err_kernel);
     printf("量化误差 vs fp32 参考   max|diff| = %.4e  (相对 %.2f%%)\n",
            err_quant, 100.0f * err_quant / scale_ref);
     printf("--- 性能 ---\n");

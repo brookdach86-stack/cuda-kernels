@@ -130,3 +130,21 @@ inline float max_abs(const float *x, size_t n)
         mx = fmaxf(mx, fabsf(x[i]));
     return mx;
 }
+
+// 从一个 uint32（8 个 nibble）里取第 t 个值，并还原成 fp32
+// packed8: 8 个连续 int4 权重打包成的 1 个 uint32
+// scale:   这 8 个权重共用的 scale（必须落在同一个 GROUP_SIZE 内）
+// t:       0..7，取第几个
+__device__ __forceinline__ float dequant_nibble(unsigned int packed8, float scale, int t)
+{
+    int q = (packed8 >> (4 * t)) & 0xF;
+    return (float)(q - 8) * scale;
+}
+
+// 把 8 个 nibble 一次解包写进 shared（dst 按 stride 排列）
+__device__ __forceinline__ void dequant8_store(unsigned int packed8, float scale,
+                                               float *dst, int stride)
+{
+    for (int t = 0; t < 8; ++t)
+        dst[t * stride] = dequant_nibble(packed8, scale, t);
+}
