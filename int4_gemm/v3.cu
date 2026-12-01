@@ -28,11 +28,13 @@ __device__ __forceinline__ void mma_s4(int &c0, int &c1, int &c2, int &c3,
                                        unsigned int a2, unsigned int a3,
                                        unsigned int b0, unsigned int b1)
 {
+#ifndef __INTELLISENSE__
     asm volatile(
         "mma.sync.aligned.m16n8k64.row.col.s32.s4.s4.s32 "
         "{%0,%1,%2,%3}, {%4,%5,%6,%7}, {%8,%9}, {%0,%1,%2,%3};\n"
         : "+r"(c0), "+r"(c1), "+r"(c2), "+r"(c3)
         : "r"(a0), "r"(a1), "r"(a2), "r"(a3), "r"(b0), "r"(b1));
+#endif
 }
 
 __global__ void int4_gemm_v3(const unsigned char *__restrict__ Apack,
