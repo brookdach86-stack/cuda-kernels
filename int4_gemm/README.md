@@ -10,7 +10,7 @@ CUDA 13.3。**实测 device-to-device copy 带宽 314 GB/s**（读+写合计，�
 | v0 | 每线程一元素，边算边解包 int4，无共享内存 | ✅ 完成（5.342 ms） |
 | v1 | shared memory 分块（BM×BK / BK×BN），反量化结果暂存 | ✅ 完成（0.935 ms，5.7×） |
 | v2 | 向量化加载（float4 读 A、uint32 一次解 8 nibble）+ shared padding | ✅ 完成（0.411 ms，2.28×） |
-| v3 | `mma.sync.aligned.m16n8k64.s4.s4.s32` PTX（真 int4 张量核） | 待写 |
+| v3 | `mma.sync.aligned.m16n8k64.row.col.s32.s4.s4.s32` PTX（真 int4 张量核，A 也量化为 int4） | ✅ 完成（0.171 ms） |
 
 ## v0 实测（M=N=K=1024，group_size=128，NF4 对称 ±7 量化）
 
@@ -76,12 +76,33 @@ CUDA 13.3。**实测 device-to-device copy 带宽 314 GB/s**（读+写合计，�
 
 **v2 剩余瓶颈**：0.41 ms 下瓶颈已转移到「标量 FMA 指令数」——每个线程每 kk 做 64 次 FMA，峰值算力利用率约 34%。再往上只能靠 tensor core，即 v3 的 `mma.sync`。
 
+## v3 实测（v3.cu，原生 s4 tensor core）
+
+**前提**：`mma.sync...s4.s4.s32` 要求 A、B 同为 int4，因此 A 也必须量化——这是 W4A16 无法直接用原生 s4 张量核的根本原因。
+
+| 指标 | v2 | v3 |
+| --- | --- | --- |
+| 单次耗时（1024³） | 0.411 ms | **0.171 ms（2.4×）** |
+| kernel vs 反量化参考 max\|diff\| | 3.62e-05 | **3.81e-06** |
+| 量化误差 vs fp32 | 6.47% | **8.87%**（A 也被量化，误差必然变大） |
+
+**三处必须做对的细节**：
+
+1. **PTX dtype 顺序**：格式为 `dtype.atype.btype.ctype`，必须写全 `.s32.s4.s4.s32`；漏掉开头的 `.s32` 会报 `Unexpected instruction types`。整数 mma **不能**用 `.satfinite`（那是 f32 累加器专用）。
+2. **补码 vs 偏移码**：`quantize_pack_int4` 存的是偏移码 `q+8`（0~15），而 `mma.s4` 按补码解释 nibble（-8~7）。二者只差最高位，整字节 `^ 0x88` 即可转换。不做这步误差会大到 25.8。
+3. **fragment 映射**（m16n8k64）：A 每线程 4 个寄存器（`row=gid`、`row=gid+8`，各配 `k=tig*8` 与 `k=tig*8+32` 两个 8-nibble 段）；B 每线程 2 个寄存器（`col=gid`，`k=tig*8` 与 `+32`）；C 每线程 4 个（`(gid, tig*2)`、`(gid, tig*2+1)`、`(gid+8, tig*2)`、`(gid+8, tig*2+1)`），其中 `gid=lane/4`、`tig=lane%4`。
+
+**per-group scale 的累加**：s4 mma 只出 s32 整数累加，必须在**每个 group（128 个 k）结束时**按 `scale_A[m] * scale_W[n]` 乘回 fp32 再累加。这就是原生 s4 的额外开销：精度换不到 W4A16 的「激活不量化」，还多一层按 group 的浮点乘。
+
+**结论**：v3 比 v2 快 2.4×，但代价是 A 也被量化（误差 6.47% → 8.87%）。这正是工业界 W4A16 走「解包成 fp16 → fp16 tensor core」而非原生 s4 的原因——保住激活精度，且免掉 per-group 浮点后乘。
+
 ## 编译与运行
 
 ```bat
 build.bat v0 1024 1024 1024
 build.bat v1 1024 1024 1024
 build.bat v2 1024 1024 1024
+build.bat v3 1024 1024 1024
 ```
 
 编译参数 `-O3 -std=c++17 -arch=sm_120 -lineinfo`（`-lineinfo` 供 ncu 定位到源码行）。
