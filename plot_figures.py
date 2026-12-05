@@ -70,9 +70,9 @@ for bar, v in zip(b, slat):
 axes[0].set_ylabel("Latency (ms)")
 axes[0].set_title("Softmax Latency (8192 x 4096)", fontweight="bold", fontsize=10.5)
 axes[0].set_ylim(0, 6.4)
-axes[0].annotate("6x faster", xy=(2, 1.32), xytext=(1.05, 3.4),
-                 arrowprops=dict(arrowstyle="->", color=C_BEST, lw=1.8),
-                 fontsize=10, color=C_BEST, fontweight="bold")
+axes[0].annotate("6x faster", xy=(2, 1.78), xytext=(2, 3.0),
+                 arrowprops=dict(arrowstyle="->", color=C_BEST, lw=1.8, shrinkA=1, shrinkB=1),
+                 fontsize=10, color=C_BEST, fontweight="bold", ha="center", va="bottom")
 
 x = [0, 1, 2]
 width = 0.35
@@ -87,7 +87,7 @@ axes[1].set_title("Occupancy vs DRAM (v2 真正带宽受限)", fontweight="bold"
 axes[1].legend(fontsize=8.5, frameon=False, loc="upper left")
 axes[1].set_ylim(0, 100)
 fig.tight_layout()
-fig.savefig(os.path.join(FIG_DIR, "fig2_softmax.png"), bbox_inches="tight")
+fig.savefig(os.path.join(FIG_DIR, "fig2_softmax_v2.png"), bbox_inches="tight")
 plt.close(fig)
 
 

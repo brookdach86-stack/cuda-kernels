@@ -125,7 +125,7 @@ RTX 5060 Laptop上测，N = 1<<24 = 16M，cudaEvent计时 + Nsight Compute profi
 
 ## 6. SoftMax
 
-![softmax](https://ghfast.top/https://raw.githubusercontent.com/brookdach86-stack/cuda-kernels/main/figures/fig2_softmax.png?v=7)
+![softmax](https://ghfast.top/https://raw.githubusercontent.com/brookdach86-stack/cuda-kernels/main/figures/fig2_softmax_v2.png)
 
 | Version | 改了什么 | Latency (N=8192, C=4096) |
 | ------ | --------- | ------ |
