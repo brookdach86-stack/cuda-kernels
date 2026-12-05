@@ -18,7 +18,7 @@ C_WARN = "#DD8452"
 
 plt.rcParams.update({
     "font.family": ["Microsoft YaHei", "DejaVu Sans"],
-    "font.size": 11,
+    "font.size": 12.5,
     "axes.unicode_minus": False,
     "axes.spines.top": False,
     "axes.spines.right": False,
@@ -33,31 +33,31 @@ vers = ["V4", "V5", "V6", "V7"]
 lat = [0.545, 0.498, 0.449, 0.592]
 tech = ["warp 内免同步", "warp shuffle", "两阶段规约\n消除 atomic", "float4 向量化"]
 
-fig, ax = plt.subplots(figsize=(9, 3.4))
+fig, ax = plt.subplots(figsize=(10, 3.8))
 colors = [C_MID, C_MID, C_BEST, C_WARN]
 bars = ax.bar(vers, lat, color=colors, width=0.55)
 bars[2].set_edgecolor("black")
 bars[2].set_linewidth(1.8)
 for b, v in zip(bars, lat):
     ax.text(b.get_x() + b.get_width()/2, v + 0.008, f"{v:.3f} ms", ha="center", va="bottom",
-            fontweight="bold", fontsize=9.5)
+            fontweight="bold", fontsize=11.5)
 ax.set_xticks(range(len(vers)))
-ax.set_xticklabels([f"{v}\n{t}" for v, t in zip(vers, tech)], fontsize=8.5)
+ax.set_xticklabels([f"{v}\n{t}" for v, t in zip(vers, tech)], fontsize=11)
 ax.set_ylabel("Latency (ms)")
-ax.set_title("Reduce V0->V7: N = 16M on RTX 5060 Laptop", fontweight="bold")
+ax.set_title("Reduce V0->V7: N = 16M on RTX 5060 Laptop", fontweight="bold", fontsize=13.5)
 ax.set_ylim(0, 0.75)
 ax.text(0.35, 0.94, "V6 最快 0.449 ms（-17.6% vs V4）\nV7 float4 反而变慢：memory-bound 下对齐开销吃掉向量化收益",
-        transform=ax.transAxes, fontsize=8.5, color="#B71C1C", va="top",
+        transform=ax.transAxes, fontsize=10.5, color="#B71C1C", va="top",
         bbox=dict(boxstyle="round,pad=0.3", fc="#FFEBEE", ec="#B71C1C", alpha=0.9))
 fig.tight_layout()
-fig.savefig(os.path.join(FIG_DIR, "fig1_reduce_evolution.png"), bbox_inches="tight")
+fig.savefig(os.path.join(FIG_DIR, "fig1_reduce_evolution_v2.png"), bbox_inches="tight")
 plt.close(fig)
 
 
 # ---------------------------------------------------------------
 # 图 2：Softmax V0->V2（latency + occupancy/DRAM）
 # ---------------------------------------------------------------
-fig, axes = plt.subplots(1, 2, figsize=(9, 3.2))
+fig, axes = plt.subplots(1, 2, figsize=(10, 3.6))
 
 svers = ["v0\nper-thread", "v1\nonline", "v2\nwarp-online"]
 slat = [5.245, 3.946, 1.240]
@@ -66,13 +66,13 @@ b[2].set_edgecolor("black")
 b[2].set_linewidth(1.8)
 for bar, v in zip(b, slat):
     axes[0].text(bar.get_x() + bar.get_width()/2, v + 0.08, f"{v:.2f} ms",
-                 ha="center", va="bottom", fontweight="bold", fontsize=9.5)
+                 ha="center", va="bottom", fontweight="bold", fontsize=11.5)
 axes[0].set_ylabel("Latency (ms)")
-axes[0].set_title("Softmax Latency (8192 x 4096)", fontweight="bold", fontsize=10.5)
+axes[0].set_title("Softmax Latency (8192 x 4096)", fontweight="bold", fontsize=13)
 axes[0].set_ylim(0, 6.4)
 axes[0].annotate("6x faster", xy=(2, 1.78), xytext=(2, 3.0),
                  arrowprops=dict(arrowstyle="->", color=C_BEST, lw=1.8, shrinkA=1, shrinkB=1),
-                 fontsize=10, color=C_BEST, fontweight="bold", ha="center", va="bottom")
+                 fontsize=12, color=C_BEST, fontweight="bold", ha="center", va="bottom")
 
 x = [0, 1, 2]
 width = 0.35
@@ -83,8 +83,8 @@ axes[1].bar([i + width/2 for i in x], [18.57, 17.59, 77.51], width, label="DRAM 
 axes[1].set_xticks(x)
 axes[1].set_xticklabels(["v0", "v1", "v2"])
 axes[1].set_ylabel("Utilization (%)")
-axes[1].set_title("Occupancy vs DRAM (v2 真正带宽受限)", fontweight="bold", fontsize=10.5)
-axes[1].legend(fontsize=8.5, frameon=False, loc="upper left")
+axes[1].set_title("Occupancy vs DRAM (v2 真正带宽受限)", fontweight="bold", fontsize=13)
+axes[1].legend(fontsize=10.5, frameon=False, loc="upper left")
 axes[1].set_ylim(0, 100)
 fig.tight_layout()
 fig.savefig(os.path.join(FIG_DIR, "fig2_softmax_v2.png"), bbox_inches="tight")
@@ -100,7 +100,7 @@ v2 = [21.2, 20.2, 30.8]
 v3 = [32.3, 47.3, 76.7]
 v4 = [22.9, 20.0, 30.5]
 
-fig, ax = plt.subplots(figsize=(9, 3.2))
+fig, ax = plt.subplots(figsize=(10, 3.6))
 x = range(len(sizes))
 w = 0.2
 ax.bar([i - 1.5*w for i in x], v1, w, label="v1 naive", color=C_V0)
@@ -111,21 +111,21 @@ ax.axhline(100, color="red", linestyle="--", linewidth=1.5, label="cuBLAS FP32")
 ax.set_xticks(list(x))
 ax.set_xticklabels(sizes)
 ax.set_ylabel("% of cuBLAS FP32")
-ax.set_title("GEMM: Handwritten vs cuBLAS (RTX 5060 Laptop)", fontweight="bold")
+ax.set_title("GEMM: Handwritten vs cuBLAS (RTX 5060 Laptop)", fontweight="bold", fontsize=13.5)
 ax.set_ylim(0, 130)
-ax.legend(fontsize=8, frameon=False, ncol=5, loc="upper left", bbox_to_anchor=(0.0, 1.0))
+ax.legend(fontsize=10.5, frameon=False, ncol=5, loc="upper left", bbox_to_anchor=(0.0, 1.0))
 ax.annotate("v3 register tiling\n随 size 扩大优势", xy=(2.1, 77.5), xytext=(2.1, 84),
             arrowprops=dict(arrowstyle="->", color=C_BEST, lw=1.5, shrinkA=1, shrinkB=1),
-            fontsize=8.5, color=C_BEST, fontweight="bold", ha="center", va="bottom")
+            fontsize=11, color=C_BEST, fontweight="bold", ha="center", va="bottom")
 fig.tight_layout()
-fig.savefig(os.path.join(FIG_DIR, "fig3_gemm_v3.png"), bbox_inches="tight")
+fig.savefig(os.path.join(FIG_DIR, "fig3_gemm_v4.png"), bbox_inches="tight")
 plt.close(fig)
 
 
 # ---------------------------------------------------------------
 # 图 4：INT4 GEMM (W4A16) v0->v3 演进 + multi-stage 负结果
 # ---------------------------------------------------------------
-fig, axes = plt.subplots(1, 2, figsize=(10, 3.4))
+fig, axes = plt.subplots(1, 2, figsize=(11, 3.8))
 
 # 左：v0->v3 latency @ 1024^3（对数坐标，31x 跨度）
 vers = ["v0\nnaive", "v1\nsmem", "v2\nvec+pad", "v3\ns4 mma"]
@@ -138,16 +138,16 @@ for bar, v in zip(b, lat):
     if abs(v - 0.171) < 1e-9:
         continue
     axes[0].text(bar.get_x() + bar.get_width()/2, v * 1.15, f"{v:.3f} ms",
-                 ha="center", va="bottom", fontweight="bold", fontsize=9)
+                 ha="center", va="bottom", fontweight="bold", fontsize=11)
 axes[0].set_yscale("log")
 axes[0].set_ylabel("Latency (ms, log)")
-axes[0].set_title("INT4 GEMM v0->v3 (1024^3, RTX 5060 Laptop)", fontweight="bold", fontsize=10.5)
+axes[0].set_title("INT4 GEMM v0->v3 (1024^3, RTX 5060 Laptop)", fontweight="bold", fontsize=13)
 axes[0].set_ylim(0.1, 8)
 axes[0].annotate("0.171 ms\n31x faster (v0->v3)", xy=(3, 0.175), xytext=(3, 0.34),
                  arrowprops=dict(arrowstyle="->", color=C_BEST, lw=1.5, shrinkA=1, shrinkB=1),
-                 fontsize=9.5, color=C_BEST, fontweight="bold", ha="center", va="bottom")
+                 fontsize=11.5, color=C_BEST, fontweight="bold", ha="center", va="bottom")
 axes[0].text(0.97, 0.95, "v3 代价：A 也被量化\n误差 6.47% -> 8.87%",
-             transform=axes[0].transAxes, fontsize=8, color="#B71C1C", va="top", ha="right",
+             transform=axes[0].transAxes, fontsize=10, color="#B71C1C", va="top", ha="right",
              bbox=dict(boxstyle="round,pad=0.3", fc="#FFEBEE", ec="#B71C1C", alpha=0.9))
 
 # 右：v3 多 stage 实验 @ 512^3 —— 全部持平或负收益
@@ -159,17 +159,17 @@ b2[0].set_edgecolor("black")
 b2[0].set_linewidth(1.8)
 for bar, v in zip(b2, ms):
     axes[1].text(bar.get_x() + bar.get_width()/2, v + 0.0011, f"{v:.3f}",
-                 ha="center", va="bottom", fontweight="bold", fontsize=9)
+                 ha="center", va="bottom", fontweight="bold", fontsize=11)
 axes[1].set_ylabel("Latency (ms)")
-axes[1].set_title("v3 优化尝试 (512^3)：无收益", fontweight="bold", fontsize=10.5)
+axes[1].set_title("v3 优化尝试 (512^3)：无收益", fontweight="bold", fontsize=13)
 axes[1].set_ylim(0, 0.05)
 axes[1].text(0.5, 0.95, "K=8192: base 0.396 vs multi-stage 0.393  (~噪声)\n"
                         "int4 数据量仅 fp32 的 1/8，访存不是瓶颈 -> 藏延迟无效",
-             transform=axes[1].transAxes, fontsize=7.8, color="#37474F", va="top", ha="center",
+             transform=axes[1].transAxes, fontsize=9.5, color="#37474F", va="top", ha="center",
              bbox=dict(boxstyle="round,pad=0.3", fc="#ECEFF1", ec="#90A4AE", alpha=0.9))
 
 fig.tight_layout()
-fig.savefig(os.path.join(FIG_DIR, "fig4_int4_gemm_v2.png"), bbox_inches="tight")
+fig.savefig(os.path.join(FIG_DIR, "fig4_int4_gemm_v3.png"), bbox_inches="tight")
 plt.close(fig)
 
 

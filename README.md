@@ -87,7 +87,7 @@ Warp是CUDA最小执行单位——32个thread锁在一起。Shuffle在register�
 
 ## 5. Reduce V0→V7
 
-![reduce](https://ghfast.top/https://raw.githubusercontent.com/brookdach86-stack/cuda-kernels/main/figures/fig1_reduce_evolution.png?v=7)
+![reduce](https://ghfast.top/https://raw.githubusercontent.com/brookdach86-stack/cuda-kernels/main/figures/fig1_reduce_evolution_v2.png)
 
 | Version | 改了什么 | Latency (N=16M) | 备注 |
 | ------ | --------- | ------ | ---- |
@@ -177,7 +177,7 @@ V0 Occupancy 96.87%但最慢——一个thread一行串行扫描C=2048个元素�
 
 ## 8. GEMM V1→V4（Nsight Compute实测）
 
-![gemm](https://ghfast.top/https://raw.githubusercontent.com/brookdach86-stack/cuda-kernels/main/figures/fig3_gemm_v3.png)
+![gemm](https://ghfast.top/https://raw.githubusercontent.com/brookdach86-stack/cuda-kernels/main/figures/fig3_gemm_v4.png)
 
 RTX 5060 Laptop，CUDA 12.x。所有size都用Nsight Compute测（ncu计时包含profiling overhead，比cudaEvent长）。
 
@@ -326,7 +326,7 @@ cuBLAS在4096→8192之间只从34.6降到34.0 TFLOPS——几乎没降，说明
 
 ## 11. INT4 GEMM (W4A16) — 阶段 1
 
-![int4_gemm](https://ghfast.top/https://raw.githubusercontent.com/brookdach86-stack/cuda-kernels/main/figures/fig4_int4_gemm_v2.png)
+![int4_gemm](https://ghfast.top/https://raw.githubusercontent.com/brookdach86-stack/cuda-kernels/main/figures/fig4_int4_gemm_v3.png)
 
 `int4_gemm/`：W4A16 GEMM，从 naive 解包一路到原生 s4 张量核 `mma.sync.aligned.m16n8k64.row.col.s32.s4.s4.s32`。1024³ 从 5.342 ms 压到 0.171 ms（31×）。
 
