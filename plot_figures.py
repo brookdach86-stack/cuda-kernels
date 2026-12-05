@@ -70,7 +70,7 @@ for bar, v in zip(b, slat):
 axes[0].set_ylabel("Latency (ms)")
 axes[0].set_title("Softmax Latency (8192 x 4096)", fontweight="bold", fontsize=10.5)
 axes[0].set_ylim(0, 6.4)
-axes[0].annotate("6x faster", xy=(2, 1.9), xytext=(1.05, 3.4),
+axes[0].annotate("6x faster", xy=(2, 1.32), xytext=(1.05, 3.4),
                  arrowprops=dict(arrowstyle="->", color=C_BEST, lw=1.8),
                  fontsize=10, color=C_BEST, fontweight="bold")
 
@@ -114,7 +114,7 @@ ax.set_ylabel("% of cuBLAS FP32")
 ax.set_title("GEMM: Handwritten vs cuBLAS (RTX 5060 Laptop)", fontweight="bold")
 ax.set_ylim(0, 130)
 ax.legend(fontsize=8, frameon=False, ncol=5, loc="upper left", bbox_to_anchor=(0.0, 1.0))
-ax.annotate("v3 register tiling\n随 size 扩大优势", xy=(2.25, 76.7), xytext=(1.45, 62),
+ax.annotate("v3 register tiling\n随 size 扩大优势", xy=(2.1, 77.5), xytext=(1.55, 96),
             arrowprops=dict(arrowstyle="->", color=C_BEST, lw=1.5), fontsize=8.5,
             color=C_BEST, fontweight="bold")
 fig.tight_layout()
@@ -144,8 +144,8 @@ axes[0].set_ylim(0.1, 8)
 axes[0].annotate("31x faster", xy=(3, 0.22), xytext=(1.4, 2.6),
                  arrowprops=dict(arrowstyle="->", color=C_BEST, lw=1.8),
                  fontsize=10, color=C_BEST, fontweight="bold")
-axes[0].text(0.03, 0.96, "v3 代价：A 也被量化\n误差 6.47% -> 8.87%",
-             transform=axes[0].transAxes, fontsize=8, color="#B71C1C", va="top",
+axes[0].text(0.97, 0.95, "v3 代价：A 也被量化\n误差 6.47% -> 8.87%",
+             transform=axes[0].transAxes, fontsize=8, color="#B71C1C", va="top", ha="right",
              bbox=dict(boxstyle="round,pad=0.3", fc="#FFEBEE", ec="#B71C1C", alpha=0.9))
 
 # 右：v3 多 stage 实验 @ 512^3 —— 全部持平或负收益
@@ -156,11 +156,11 @@ b2 = axes[1].bar(exps, ms, color=ecol, width=0.55)
 b2[0].set_edgecolor("black")
 b2[0].set_linewidth(1.8)
 for bar, v in zip(b2, ms):
-    axes[1].text(bar.get_x() + bar.get_width()/2, v + 0.0006, f"{v:.3f}",
+    axes[1].text(bar.get_x() + bar.get_width()/2, v + 0.0011, f"{v:.3f}",
                  ha="center", va="bottom", fontweight="bold", fontsize=9)
 axes[1].set_ylabel("Latency (ms)")
 axes[1].set_title("v3 优化尝试 (512^3)：无收益", fontweight="bold", fontsize=10.5)
-axes[1].set_ylim(0, 0.04)
+axes[1].set_ylim(0, 0.05)
 axes[1].text(0.5, 0.95, "K=8192: base 0.396 vs multi-stage 0.393  (~噪声)\n"
                         "int4 数据量仅 fp32 的 1/8，访存不是瓶颈 -> 藏延迟无效",
              transform=axes[1].transAxes, fontsize=7.8, color="#37474F", va="top", ha="center",
