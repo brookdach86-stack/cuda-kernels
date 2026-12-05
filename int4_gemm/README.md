@@ -96,6 +96,21 @@ CUDA 13.3。**实测 device-to-device copy 带宽 314 GB/s**（读+写合计，�
 
 **结论**：v3 比 v2 快 2.4×，但代价是 A 也被量化（误差 6.47% → 8.87%）。这正是工业界 W4A16 走「解包成 fp16 → fp16 tensor core」而非原生 s4 的原因——保住激活精度，且免掉 per-group 浮点后乘。
 
+## v3 进阶实验：swizzle / shared relay / cp.async multi-stage（均为负结果）
+
+在 v3 基础上依次尝试了三类「教科书级」GEMM 优化，**实测对 int4 全部无收益甚至回退**。这是本次最有价值的发现：优化必须对准真实瓶颈，int4 的瓶颈不在访存。
+
+| 变体 | 改动 | 512³ | 1024³ | 512×512×K8192 |
+| --- | --- | --- | --- | --- |
+| base（global 直读） | 原始 v3，mma 直接从 global 加载 | **0.025 ms** | **0.171 ms** | 0.396 ms |
+| swizzle | `bx ^ (bx >> 2)` 打散 block 列号，错开 L2 slice 冲突 | 0.032 ms（−28%） | — | — |
+| shared relay | global → shared → mma，中转台（验证搬数正确性） | 0.026 ms（≈持平） | — | — |
+| cp.async multi-stage | 双缓冲 + `__pipeline_memcpy_async`，读 i+1 块同时算 i 块 | 0.027 ms（≈持平略慢） | 0.196 ms（−15%） | 0.393 ms（−0.8%，≈噪声） |
+
+**根因**：int4 把数据量压到 fp32 的 **1/8**，访存压力天然就小，瓶颈在张量核计算本身。multi-stage 靠「藏访存延迟」吃饭——访存不是瓶颈时，prologue/epilogue 的固定开销反而拖累小 K。swizzle 同理：512³ 三块矩阵共 1.5 MB，远小于 32 MB L2，全在 cache 里，打散列号只破坏空间局部性。K 拉大到 8192 后 multi-stage 才追回噪声级的 0.8%，仍无实质收益。
+
+> 当前 `v3.cu` 保留的是 **cp.async multi-stage 版**（学习完整流水线结构），其性能略逊于 base 版；要最快可用 base 直读版（git 历史 `72db1a0` 之前）。思想已掌握，工程上 int4 直接用 CUTLASS 现成 multi-stage 即可，不必手写。
+
 ## 编译与运行
 
 ```bat

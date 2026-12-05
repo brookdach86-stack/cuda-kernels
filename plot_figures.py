@@ -123,6 +123,55 @@ plt.close(fig)
 
 
 # ---------------------------------------------------------------
+# 图 4：INT4 GEMM (W4A16) v0->v3 演进 + multi-stage 负结果
+# ---------------------------------------------------------------
+fig, axes = plt.subplots(1, 2, figsize=(10, 3.4))
+
+# 左：v0->v3 latency @ 1024^3（对数坐标，31x 跨度）
+vers = ["v0\nnaive", "v1\nsmem", "v2\nvec+pad", "v3\ns4 mma"]
+lat = [5.342, 0.935, 0.411, 0.171]
+colors = [C_V0, C_MID, "#90A4AE", C_BEST]
+b = axes[0].bar(vers, lat, color=colors, width=0.55)
+b[3].set_edgecolor("black")
+b[3].set_linewidth(1.8)
+for bar, v in zip(b, lat):
+    axes[0].text(bar.get_x() + bar.get_width()/2, v * 1.15, f"{v:.3f} ms",
+                 ha="center", va="bottom", fontweight="bold", fontsize=9)
+axes[0].set_yscale("log")
+axes[0].set_ylabel("Latency (ms, log)")
+axes[0].set_title("INT4 GEMM v0->v3 (1024^3, RTX 5060 Laptop)", fontweight="bold", fontsize=10.5)
+axes[0].set_ylim(0.1, 8)
+axes[0].annotate("31x faster", xy=(3, 0.22), xytext=(1.4, 2.6),
+                 arrowprops=dict(arrowstyle="->", color=C_BEST, lw=1.8),
+                 fontsize=10, color=C_BEST, fontweight="bold")
+axes[0].text(0.03, 0.96, "v3 代价：A 也被量化\n误差 6.47% -> 8.87%",
+             transform=axes[0].transAxes, fontsize=8, color="#B71C1C", va="top",
+             bbox=dict(boxstyle="round,pad=0.3", fc="#FFEBEE", ec="#B71C1C", alpha=0.9))
+
+# 右：v3 多 stage 实验 @ 512^3 —— 全部持平或负收益
+exps = ["base\n(global)", "swizzle", "shared\nrelay", "cp.async\nmulti-stage"]
+ms = [0.025, 0.032, 0.026, 0.027]
+ecol = [C_BEST, C_WARN, C_MID, C_WARN]
+b2 = axes[1].bar(exps, ms, color=ecol, width=0.55)
+b2[0].set_edgecolor("black")
+b2[0].set_linewidth(1.8)
+for bar, v in zip(b2, ms):
+    axes[1].text(bar.get_x() + bar.get_width()/2, v + 0.0006, f"{v:.3f}",
+                 ha="center", va="bottom", fontweight="bold", fontsize=9)
+axes[1].set_ylabel("Latency (ms)")
+axes[1].set_title("v3 优化尝试 (512^3)：无收益", fontweight="bold", fontsize=10.5)
+axes[1].set_ylim(0, 0.04)
+axes[1].text(0.5, 0.95, "K=8192: base 0.396 vs multi-stage 0.393  (~噪声)\n"
+                        "int4 数据量仅 fp32 的 1/8，访存不是瓶颈 -> 藏延迟无效",
+             transform=axes[1].transAxes, fontsize=7.8, color="#37474F", va="top", ha="center",
+             bbox=dict(boxstyle="round,pad=0.3", fc="#ECEFF1", ec="#90A4AE", alpha=0.9))
+
+fig.tight_layout()
+fig.savefig(os.path.join(FIG_DIR, "fig4_int4_gemm.png"), bbox_inches="tight")
+plt.close(fig)
+
+
+# ---------------------------------------------------------------
 # 图 0：架构图
 # ---------------------------------------------------------------
 fig, ax = plt.subplots(figsize=(11, 5.6))

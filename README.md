@@ -321,3 +321,20 @@ cuBLAS在4096→8192之间只从34.6降到34.0 TFLOPS——几乎没降，说明
 | `fundamentals/Shared Memory/` | bank conflict、padding、shared memory反转 |
 | `fundamentals/Texture Memory/Texture_Memory.cu` | `__ldg` / `__restrict__` 只读cache |
 | `fundamentals/matmul_tiled/matmul_tiled.cu` | `TILE=16` tiled matmul |
+
+---
+
+## 11. INT4 GEMM (W4A16) — 阶段 1
+
+![int4_gemm](https://ghfast.top/https://raw.githubusercontent.com/brookdach86-stack/cuda-kernels/main/figures/fig4_int4_gemm.png)
+
+`int4_gemm/`：W4A16 GEMM，从 naive 解包一路到原生 s4 张量核 `mma.sync.aligned.m16n8k64.row.col.s32.s4.s4.s32`。1024³ 从 5.342 ms 压到 0.171 ms（31×）。
+
+| Version | 改了什么 | Latency (1024³) |
+| ------ | --------- | ------ |
+| `v0.cu` | 每线程一元素，边算边解包 int4，无 shared memory | 5.342 ms |
+| `v1.cu` | shared memory 分块（BM×BK / BK×BN），反量化暂存 | 0.935 ms（5.7×） |
+| `v2.cu` | float4 向量化加载 + shared padding 消 bank conflict | 0.411 ms（2.28×） |
+| `v3.cu` | 原生 s4 tensor core，A 也量化为 int4 | 0.171 ms（2.4×） |
+
+**v3 进阶实验的负结果**（详见 `int4_gemm/README.md`）：在 v3 上试了 swizzle、shared relay、cp.async multi-stage，**对 int4 全部无收益甚至回退**。根因是 int4 把数据量压到 fp32 的 1/8，访存不是瓶颈——multi-stage 靠藏访存延迟吃饭，自然用不上。这条结论直接反推阶段 3 CUTLASS 级 GEMM 的优化取舍。
