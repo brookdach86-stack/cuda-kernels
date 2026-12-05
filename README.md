@@ -1,4 +1,4 @@
-![Original Work](https://img.shields.io/badge/Original-Wain-brightgreen)
+﻿![Original Work](https://img.shields.io/badge/Original-Wain-brightgreen)
 ![GPG Signed](https://img.shields.io/badge/GPG-Signed-brightgreen)
 ![License Apache 2.0](https://img.shields.io/badge/License-Apache%202.0-blue)
 ![Target HW](https://img.shields.io/badge/Target%20HW-RTX%205060%20Laptop%20(sm_120%2C26SM%2C32MB%20L2)-brightgreen)
@@ -8,7 +8,7 @@
 
 # CUDA Kernel Implementations
 
-![architecture](https://ghfast.top/https://raw.githubusercontent.com/brookdach86-stack/cuda-kernels/main/figures/fig0_architecture.png)
+![architecture](https://ghfast.top/https://raw.githubusercontent.com/brookdach86-stack/cuda-kernels/main/figures/fig0_architecture.png?v=2)
 
 单卡RTX 5060 Laptop上手写CUDA kernel——从vector add一路到Tensor Core WMMA。每个kernel都有V0→final迭代链，用Nsight Compute在每一步定位硬件瓶颈。
 
@@ -87,7 +87,7 @@ Warp是CUDA最小执行单位——32个thread锁在一起。Shuffle在register�
 
 ## 5. Reduce V0→V7
 
-![reduce](https://ghfast.top/https://raw.githubusercontent.com/brookdach86-stack/cuda-kernels/main/figures/fig1_reduce_evolution.png)
+![reduce](https://ghfast.top/https://raw.githubusercontent.com/brookdach86-stack/cuda-kernels/main/figures/fig1_reduce_evolution.png?v=2)
 
 | Version | 改了什么 | Latency (N=16M) | 备注 |
 | ------ | --------- | ------ | ---- |
@@ -125,7 +125,7 @@ RTX 5060 Laptop上测，N = 1<<24 = 16M，cudaEvent计时 + Nsight Compute profi
 
 ## 6. SoftMax
 
-![softmax](https://ghfast.top/https://raw.githubusercontent.com/brookdach86-stack/cuda-kernels/main/figures/fig2_softmax.png)
+![softmax](https://ghfast.top/https://raw.githubusercontent.com/brookdach86-stack/cuda-kernels/main/figures/fig2_softmax.png?v=2)
 
 | Version | 改了什么 | Latency (N=8192, C=4096) |
 | ------ | --------- | ------ |
@@ -177,7 +177,7 @@ V0 Occupancy 96.87%但最慢——一个thread一行串行扫描C=2048个元素�
 
 ## 8. GEMM V1→V4（Nsight Compute实测）
 
-![gemm](https://ghfast.top/https://raw.githubusercontent.com/brookdach86-stack/cuda-kernels/main/figures/fig3_gemm.png)
+![gemm](https://ghfast.top/https://raw.githubusercontent.com/brookdach86-stack/cuda-kernels/main/figures/fig3_gemm.png?v=2)
 
 RTX 5060 Laptop，CUDA 12.x。所有size都用Nsight Compute测（ncu计时包含profiling overhead，比cudaEvent长）。
 
@@ -326,7 +326,7 @@ cuBLAS在4096→8192之间只从34.6降到34.0 TFLOPS——几乎没降，说明
 
 ## 11. INT4 GEMM (W4A16) — 阶段 1
 
-![int4_gemm](https://ghfast.top/https://raw.githubusercontent.com/brookdach86-stack/cuda-kernels/main/figures/fig4_int4_gemm.png)
+![int4_gemm](https://ghfast.top/https://raw.githubusercontent.com/brookdach86-stack/cuda-kernels/main/figures/fig4_int4_gemm.png?v=2)
 
 `int4_gemm/`：W4A16 GEMM，从 naive 解包一路到原生 s4 张量核 `mma.sync.aligned.m16n8k64.row.col.s32.s4.s4.s32`。1024³ 从 5.342 ms 压到 0.171 ms（31×）。
 
