@@ -141,8 +141,8 @@ axes[0].set_yscale("log")
 axes[0].set_ylabel("Latency (ms, log)")
 axes[0].set_title("INT4 GEMM v0->v3 (1024^3, RTX 5060 Laptop)", fontweight="bold", fontsize=10.5)
 axes[0].set_ylim(0.1, 8)
-axes[0].text(0.62, 0.55, "31x faster\n(v0 -> v3)", transform=axes[0].transAxes,
-             fontsize=10, color=C_BEST, fontweight="bold", ha="center", va="center")
+axes[0].text(0.85, 0.30, "31x faster\n(v0 -> v3)", transform=axes[0].transAxes,
+             fontsize=10, color=C_BEST, fontweight="bold", ha="center", va="bottom")
 axes[0].text(0.97, 0.95, "v3 代价：A 也被量化\n误差 6.47% -> 8.87%",
              transform=axes[0].transAxes, fontsize=8, color="#B71C1C", va="top", ha="right",
              bbox=dict(boxstyle="round,pad=0.3", fc="#FFEBEE", ec="#B71C1C", alpha=0.9))
