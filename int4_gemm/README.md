@@ -11,6 +11,7 @@ CUDA 13.3。**实测 device-to-device copy 带宽 314 GB/s**（读+写合计，�
 | v1 | shared memory 分块（BM×BK / BK×BN），反量化结果暂存 | ✅ 完成（0.935 ms，5.7×） |
 | v2 | 向量化加载（float4 读 A、uint32 一次解 8 nibble）+ shared padding | ✅ 完成（0.411 ms，2.28×） |
 | v3 | `mma.sync.aligned.m16n8k64.row.col.s32.s4.s4.s32` PTX（真 int4 张量核，A 也量化为 int4） | ✅ 完成（0.171 ms） |
+| v3_multistage | v3 + 双缓冲 cp.async 软件流水线（思想学习版，int4 下负收益） | ✅ 完成（0.196 ms，对 int4 略逊） |
 
 ## v0 实测（M=N=K=1024，group_size=128，NF4 对称 ±7 量化）
 
@@ -109,7 +110,7 @@ CUDA 13.3。**实测 device-to-device copy 带宽 314 GB/s**（读+写合计，�
 
 **根因**：int4 把数据量压到 fp32 的 **1/8**，访存压力天然就小，瓶颈在张量核计算本身。multi-stage 靠「藏访存延迟」吃饭——访存不是瓶颈时，prologue/epilogue 的固定开销反而拖累小 K。swizzle 同理：512³ 三块矩阵共 1.5 MB，远小于 32 MB L2，全在 cache 里，打散列号只破坏空间局部性。K 拉大到 8192 后 multi-stage 才追回噪声级的 0.8%，仍无实质收益。
 
-> 当前 `v3.cu` 保留的是 **cp.async multi-stage 版**（学习完整流水线结构），其性能略逊于 base 版；要最快可用 base 直读版（git 历史 `72db1a0` 之前）。思想已掌握，工程上 int4 直接用 CUTLASS 现成 multi-stage 即可，不必手写。
+> `v3.cu` 为最快的 base 直读版（0.171 ms @ 1024³）；完整双缓冲流水线单独存于 `v3_multistage.cu`，思想已掌握但对 int4 性能略逊，工程上直接用 CUTLASS 现成 multi-stage 即可。
 
 ## 编译与运行
 
@@ -118,6 +119,7 @@ build.bat v0 1024 1024 1024
 build.bat v1 1024 1024 1024
 build.bat v2 1024 1024 1024
 build.bat v3 1024 1024 1024
+build.bat v3_multistage 1024 1024 1024
 ```
 
 编译参数 `-O3 -std=c++17 -arch=sm_120 -lineinfo`（`-lineinfo` 供 ncu 定位到源码行）。
