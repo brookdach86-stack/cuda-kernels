@@ -176,8 +176,8 @@ plt.close(fig)
 # ---------------------------------------------------------------
 # 图 0：架构图
 # ---------------------------------------------------------------
-fig, ax = plt.subplots(figsize=(11, 5.6))
-ax.set_xlim(0, 11)
+fig, ax = plt.subplots(figsize=(12.6, 5.6))
+ax.set_xlim(0, 12.6)
 ax.set_ylim(0, 5.6)
 ax.axis("off")
 
@@ -189,41 +189,41 @@ def box(x, y, w, h, text, fc, ec, fs=10):
 
 
 def arrow(x1, y1, x2, y2, color="#555555"):
-    ax.add_patch(FancyArrowPatch((x1, y1), (x2, y2), arrowstyle="-|>", mutation_scale=13,
-                                 linewidth=1.4, color=color))
+    ax.add_patch(FancyArrowPatch((x1, y1), (x2, y2), arrowstyle="-|>", mutation_scale=15,
+                                 linewidth=1.5, color=color))
 
 
 box(0.2, 1.3, 1.9, 2.2, "Memory\nHierarchy\n\nHBM -> L2 -> L1\n-> Shared -> Reg", "#ECEFF1", "#90A4AE", fs=10)
 arrow(2.1, 2.4, 2.55, 2.4)
 
-ax.add_patch(FancyBboxPatch((2.55, 0.35), 8.2, 4.0,
+ax.add_patch(FancyBboxPatch((2.55, 0.35), 9.75, 4.0,
                             boxstyle="round,pad=0.08,rounding_size=0.18",
                             facecolor="#FAFCFF", edgecolor=C_MID, linewidth=1.7, alpha=0.5))
 ax.text(2.75, 4.15, "Kernel Iteration Chain (V0 -> final, each step Nsight Compute verified)",
         fontsize=11, fontweight="bold", color=C_MID)
 
-box(2.7, 2.85, 1.95, 1.0, "Vector Add\nGrid-Stride\n\nblockIdx*blockDim\n+threadIdx", "#E3F2FD", C_MID, fs=10)
-box(2.7, 1.55, 1.95, 1.0, "Registers\n\n65536 regs/SM\nspill -> local mem", "#FFF3E0", C_WARN, fs=10)
-box(2.7, 0.55, 1.95, 0.85, "Shared Mem\nBank Conflict\n\npadding / swizzle", "#F3E5F5", "#7B1FA2", fs=10)
+box(2.7, 2.85, 2.0, 1.0, "Vector Add\nGrid-Stride\n\nblockIdx*blockDim\n+threadIdx", "#E3F2FD", C_MID, fs=10)
+box(2.7, 1.55, 2.0, 1.0, "Registers\n\n65536 regs/SM\nspill -> local mem", "#FFF3E0", C_WARN, fs=10)
+box(2.7, 0.55, 2.0, 0.85, "Shared Mem\nBank Conflict\n\npadding / swizzle", "#F3E5F5", "#7B1FA2", fs=10)
 
-box(4.85, 2.85, 2.0, 1.0, "Warp Primitives\n\nshfl / vote / match\n32-thread lockstep", "#E8F5E9", C_BEST, fs=10)
-box(4.85, 1.55, 2.0, 1.0, "Reduce V0->V7\n\npartial + reduce\n0.449 ms @ 16M", "#E8F5E9", C_BEST, fs=10)
-box(4.85, 0.55, 2.0, 0.85, "Softmax V0->V2\n\nonline + warp\n6x faster", "#E8F5E9", C_BEST, fs=10)
+box(5.0, 2.85, 2.05, 1.0, "Warp Primitives\n\nshfl / vote / match\n32-thread lockstep", "#E8F5E9", C_BEST, fs=10)
+box(5.0, 1.55, 2.05, 1.0, "Reduce V0->V7\n\npartial + reduce\n0.449 ms @ 16M", "#E8F5E9", C_BEST, fs=10)
+box(5.0, 0.55, 2.05, 0.85, "Softmax V0->V2\n\nonline + warp\n6x faster", "#E8F5E9", C_BEST, fs=10)
 
-box(7.05, 2.85, 1.95, 1.0, "RMSNorm V0->V2\n\nwarp reduction\n5x faster", "#FFF8E1", "#F9A825", fs=10)
-box(7.05, 1.55, 1.95, 1.0, "GEMM V1->V4\n\nsmem -> reg tile\n76.7% cuBLAS @8192", "#FFF8E1", "#F9A825", fs=10)
-box(7.05, 0.55, 1.95, 0.85, "WMMA Tensor Core\n\nk1->k5\n57.8% cuBLAS @8192", "#FFEBEE", "#C62828", fs=10)
+box(7.35, 2.85, 2.05, 1.0, "RMSNorm V0->V2\n\nwarp reduction\n5x faster", "#FFF8E1", "#F9A825", fs=10)
+box(7.35, 1.55, 2.05, 1.0, "GEMM V1->V4\n\nsmem -> reg tile\n76.7% cuBLAS @8192", "#FFF8E1", "#F9A825", fs=10)
+box(7.35, 0.55, 2.05, 0.85, "WMMA Tensor Core\n\nk1->k5\n57.8% cuBLAS @8192", "#FFEBEE", "#C62828", fs=10)
 
-arrow(9.0, 2.4, 9.35, 2.4)
-box(9.35, 1.75, 1.25, 1.3, "Nsight\nCompute\n\nbottleneck\nper step", "#EDE7F6", "#5E35B1", fs=10)
+arrow(9.45, 2.4, 10.15, 2.4)
+box(10.2, 1.6, 1.55, 1.6, "Nsight\nCompute\n\nbottleneck\nper step", "#EDE7F6", "#5E35B1", fs=10)
 
-ax.text(5.5, 5.32, "CUDA Kernel Implementations", ha="center", va="center",
+ax.text(6.3, 5.32, "CUDA Kernel Implementations", ha="center", va="center",
         fontsize=18, fontweight="bold", color="#263238")
-ax.text(5.5, 4.95, "from vector add to Tensor Core WMMA, all on a single RTX 5060 Laptop",
+ax.text(6.3, 4.95, "from vector add to Tensor Core WMMA, all on a single RTX 5060 Laptop",
         ha="center", va="center", fontsize=11, color="#546E7A", style="italic")
 
 fig.tight_layout()
-fig.savefig(os.path.join(FIG_DIR, "fig0_architecture_v2.png"), bbox_inches="tight", dpi=170)
+fig.savefig(os.path.join(FIG_DIR, "fig0_architecture_v3.png"), bbox_inches="tight", dpi=170)
 plt.close(fig)
 
 print("已生成:")
