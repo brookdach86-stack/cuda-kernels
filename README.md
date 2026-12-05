@@ -177,7 +177,7 @@ V0 Occupancy 96.87%但最慢——一个thread一行串行扫描C=2048个元素�
 
 ## 8. GEMM V1→V4（Nsight Compute实测）
 
-![gemm](https://ghfast.top/https://raw.githubusercontent.com/brookdach86-stack/cuda-kernels/main/figures/fig3_gemm_v2.png)
+![gemm](https://ghfast.top/https://raw.githubusercontent.com/brookdach86-stack/cuda-kernels/main/figures/fig3_gemm_v3.png)
 
 RTX 5060 Laptop，CUDA 12.x。所有size都用Nsight Compute测（ncu计时包含profiling overhead，比cudaEvent长）。
 

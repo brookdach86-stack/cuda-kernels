@@ -114,11 +114,11 @@ ax.set_ylabel("% of cuBLAS FP32")
 ax.set_title("GEMM: Handwritten vs cuBLAS (RTX 5060 Laptop)", fontweight="bold")
 ax.set_ylim(0, 130)
 ax.legend(fontsize=8, frameon=False, ncol=5, loc="upper left", bbox_to_anchor=(0.0, 1.0))
-ax.annotate("v3 register tiling\n随 size 扩大优势", xy=(2.05, 78), xytext=(0.25, 58),
-            arrowprops=dict(arrowstyle="->", color=C_BEST, lw=1.5), fontsize=8.5,
-            color=C_BEST, fontweight="bold", ha="left", va="bottom")
+ax.annotate("v3 register tiling\n随 size 扩大优势", xy=(2.1, 77.5), xytext=(2.1, 84),
+            arrowprops=dict(arrowstyle="->", color=C_BEST, lw=1.5, shrinkA=1, shrinkB=1),
+            fontsize=8.5, color=C_BEST, fontweight="bold", ha="center", va="bottom")
 fig.tight_layout()
-fig.savefig(os.path.join(FIG_DIR, "fig3_gemm_v2.png"), bbox_inches="tight")
+fig.savefig(os.path.join(FIG_DIR, "fig3_gemm_v3.png"), bbox_inches="tight")
 plt.close(fig)
 
 
