@@ -118,7 +118,7 @@ ax.annotate("v3 register tiling\n随 size 扩大优势", xy=(2.05, 78), xytext=(
             arrowprops=dict(arrowstyle="->", color=C_BEST, lw=1.5), fontsize=8.5,
             color=C_BEST, fontweight="bold", ha="left", va="bottom")
 fig.tight_layout()
-fig.savefig(os.path.join(FIG_DIR, "fig3_gemm.png"), bbox_inches="tight")
+fig.savefig(os.path.join(FIG_DIR, "fig3_gemm_v2.png"), bbox_inches="tight")
 plt.close(fig)
 
 
@@ -169,7 +169,7 @@ axes[1].text(0.5, 0.95, "K=8192: base 0.396 vs multi-stage 0.393  (~噪声)\n"
              bbox=dict(boxstyle="round,pad=0.3", fc="#ECEFF1", ec="#90A4AE", alpha=0.9))
 
 fig.tight_layout()
-fig.savefig(os.path.join(FIG_DIR, "fig4_int4_gemm.png"), bbox_inches="tight")
+fig.savefig(os.path.join(FIG_DIR, "fig4_int4_gemm_v2.png"), bbox_inches="tight")
 plt.close(fig)
 
 
