@@ -6,6 +6,7 @@
 // 原生 int4 张量核要求 A、B 同为 int4，故 A 也必须量化
 
 #include "common.cuh"
+#include <cuda_pipeline.h>
 
 constexpr int V3_BM = 16;
 constexpr int V3_BN = 32;
@@ -44,6 +45,9 @@ __global__ void int4_gemm_v3(const unsigned char *__restrict__ Apack,
                              float *__restrict__ C,
                              int M, int N, int K)
 {
+    constexpr int STAGES = 2;
+    constexpr int SUB_PER_G = GROUP_SIZE / V3_MK; // 每个 group 内的 64-k 块数
+
     const int lane = threadIdx.x & 31;
     const int warp = threadIdx.x >> 5;
     const int gid = lane >> 2;
@@ -57,48 +61,120 @@ __global__ void int4_gemm_v3(const unsigned char *__restrict__ Apack,
     const int r1 = r0 + 8;
     const int cA = n0 + tig * 2;
     const int cB = cA + 1;
-    const int nb = n0 + gid;
+    const int nb_local = warp * 8 + gid;
+
+    __shared__ unsigned int As_s[STAGES][V3_BM][V3_MK / 8];
+    __shared__ unsigned int Ws_s[STAGES][V3_BN][V3_MK / 8];
 
     float f0 = 0.0f, f1 = 0.0f, f2 = 0.0f, f3 = 0.0f;
+    int c0 = 0, c1 = 0, c2 = 0, c3 = 0;
 
-    for (int g = 0; g < G; ++g)
+    const int N_SUB = G * SUB_PER_G; // 总的 64-k 块数
+    const int n0_tile = blockIdx.x * V3_BN;
+
+    // 异步搬 A/W 到第 s 个缓冲
+    auto load = [&](int s, int kk)
     {
-        int c0 = 0, c1 = 0, c2 = 0, c3 = 0;
-        for (int sub = 0; sub < GROUP_SIZE / V3_MK; ++sub)
+        const int tid = threadIdx.x;
+
+        // A: 16 行, 每线程 1 个 int
+        const int ar = tid >> 3;
+        const int ac = tid & 7;
+        const int gr_ = m0 + ar;
+        if (gr_ < M)
+            __pipeline_memcpy_async(&As_s[s][ar][ac],
+                                    reinterpret_cast<const unsigned int *>(Apack + (size_t)gr_ * (K / 2) + (kk >> 1)) + ac, 4);
+        else
+            As_s[s][ar][ac] = 0u;
+
+        // W：32 行 × 8 个 unsigned int，每线程 2 个
+        const int wr = tid >> 3;
+        const int wc = tid & 7;
+        const int wcol0 = n0_tile + wr;
+        const int wcol1 = wcol0 + 16;
+        if (wcol0 < N)
+            __pipeline_memcpy_async(&Ws_s[s][wr][wc],
+                                    reinterpret_cast<const unsigned int *>(Wpack + (size_t)wcol0 * (K / 2) + (kk >> 1)) + wc, 4);
+        else
+            Ws_s[s][wr][wc] = 0u;
+        if (wcol1 < N)
+            __pipeline_memcpy_async(&Ws_s[s][wr + 16][wc],
+                                    reinterpret_cast<const unsigned int *>(Wpack + (size_t)wcol1 * (K / 2) + (kk >> 1)) + wc, 4);
+        else
+            Ws_s[s][wr + 16][wc] = 0u;
+    };
+
+    // 预热: 先搬第 0 块
+    load(0, 0);
+    __pipeline_commit();
+
+    for (int it = 0; it < N_SUB; ++it)
+    {
+        const int s = it & (STAGES - 1);
+
+        // 预取下一块
+        if (it + 1 < N_SUB)
         {
-            const int kk = g * GROUP_SIZE + sub * V3_MK;
-            const int ka = kk + tig * 8;
-            const int kb = ka + 32;
-
-            unsigned int a0 = (r0 < M) ? pack_load(Apack, r0, ka, K) : 0u;
-            unsigned int a1 = (r1 < M) ? pack_load(Apack, r1, ka, K) : 0u;
-            unsigned int a2 = (r0 < M) ? pack_load(Apack, r0, kb, K) : 0u;
-            unsigned int a3 = (r1 < M) ? pack_load(Apack, r1, kb, K) : 0u;
-            unsigned int b0 = (nb < N) ? pack_load(Wpack, nb, ka, K) : 0u;
-            unsigned int b1 = (nb < N) ? pack_load(Wpack, nb, kb, K) : 0u;
-
-            mma_s4(c0, c1, c2, c3, a0, a1, a2, a3, b0, b1);
+            load((it + 1) & (STAGES - 1), (it + 1) * V3_MK);
+            __pipeline_commit();
         }
 
-        const float sa0 = (r0 < M) ? As[(size_t)r0 * G + g] : 0.0f;
-        const float sa1 = (r1 < M) ? As[(size_t)r1 * G + g] : 0.0f;
-        const float sw0 = (cA < N) ? Wsc[(size_t)cA * G + g] : 0.0f;
-        const float sw1 = (cB < N) ? Wsc[(size_t)cB * G + g] : 0.0f;
+        // 等当前块数据就绪
+        __pipeline_wait_prior(it + 1 < N_SUB ? STAGES - 1 : 0);
+        __syncthreads();
 
-        f0 += (float)c0 * sa0 * sw0;
-        f1 += (float)c1 * sa0 * sw1;
-        f2 += (float)c2 * sa1 * sw0;
-        f3 += (float)c3 * sa1 * sw1;
+        // mma 从 shared 读
+        unsigned int a0 = As_s[s][gid][tig];
+        unsigned int a1 = As_s[s][gid + 8][tig];
+        unsigned int a2 = As_s[s][gid][tig + 4];
+        unsigned int a3 = As_s[s][gid + 8][tig + 4];
+        unsigned int b0 = Ws_s[s][nb_local][tig];
+        unsigned int b1 = Ws_s[s][nb_local][tig + 4];
+        mma_s4(c0, c1, c2, c3, a0, a1, a2, a3, b0, b1);
+
+        // 每 SUB_PER_G 个块做完一次 scale 反量化
+        if (it % SUB_PER_G == SUB_PER_G - 1)
+        {
+            const int g = it / SUB_PER_G;
+            const float sa0 = (r0 < M) ? As[(size_t)r0 * G + g] : 0.0f;
+            const float sa1 = (r1 < M) ? As[(size_t)r1 * G + g] : 0.0f;
+            const float sw0 = (cA < N) ? Wsc[(size_t)cA * G + g] : 0.0f;
+            const float sw1 = (cB < N) ? Wsc[(size_t)cB * G + g] : 0.0f;
+            f0 += (float)c0 * sa0 * sw0;
+            f1 += (float)c1 * sa0 * sw1;
+            f2 += (float)c2 * sa1 * sw0;
+            f3 += (float)c3 * sa1 * sw1;
+            c0 = c1 = c2 = c3 = 0;
+        }
+
+        __syncthreads();
     }
 
-    if (r0 < M && cA < N)
-        C[(size_t)r0 * N + cA] = f0;
-    if (r0 < M && cB < N)
-        C[(size_t)r0 * N + cB] = f1;
-    if (r1 < M && cA < N)
-        C[(size_t)r1 * N + cA] = f2;
-    if (r1 < M && cB < N)
-        C[(size_t)r1 * N + cB] = f3;
+    __shared__ float Cs[V3_BM][V3_BN + 1]; // 临时 C, +1 列避免 bank 冲突
+
+    const int col = warp * 8 + tig * 2;
+
+    Cs[gid][col] = f0;
+    Cs[gid][col + 1] = f1;
+    Cs[gid + 8][col] = f2;
+    Cs[gid + 8][col + 1] = f3;
+
+    __syncthreads();
+
+    const int r = threadIdx.x / 8;
+    const int c4 = threadIdx.x % 8;
+    float4 v;
+    v.x = Cs[r][c4 * 4 + 0];
+    v.y = Cs[r][c4 * 4 + 1];
+    v.z = Cs[r][c4 * 4 + 2];
+    v.w = Cs[r][c4 * 4 + 3];
+
+    const int gr = m0 + r;
+    const int gc = blockIdx.x * V3_BN + c4 * 4;
+    if (gr < M)
+    {
+        *reinterpret_cast<float4 *>(&C[(size_t)gr * N + gc]) = v;
+    }
 }
 
 int main(int argc, char **argv)
