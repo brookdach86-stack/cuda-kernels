@@ -135,14 +135,17 @@ b = axes[0].bar(vers, lat, color=colors, width=0.55)
 b[3].set_edgecolor("black")
 b[3].set_linewidth(1.8)
 for bar, v in zip(b, lat):
+    if abs(v - 0.171) < 1e-9:
+        continue
     axes[0].text(bar.get_x() + bar.get_width()/2, v * 1.15, f"{v:.3f} ms",
                  ha="center", va="bottom", fontweight="bold", fontsize=9)
 axes[0].set_yscale("log")
 axes[0].set_ylabel("Latency (ms, log)")
 axes[0].set_title("INT4 GEMM v0->v3 (1024^3, RTX 5060 Laptop)", fontweight="bold", fontsize=10.5)
 axes[0].set_ylim(0.1, 8)
-axes[0].text(0.85, 0.30, "31x faster\n(v0 -> v3)", transform=axes[0].transAxes,
-             fontsize=10, color=C_BEST, fontweight="bold", ha="center", va="bottom")
+axes[0].annotate("0.171 ms\n31x faster (v0->v3)", xy=(3, 0.175), xytext=(3, 0.34),
+                 arrowprops=dict(arrowstyle="->", color=C_BEST, lw=1.5, shrinkA=1, shrinkB=1),
+                 fontsize=9.5, color=C_BEST, fontweight="bold", ha="center", va="bottom")
 axes[0].text(0.97, 0.95, "v3 代价：A 也被量化\n误差 6.47% -> 8.87%",
              transform=axes[0].transAxes, fontsize=8, color="#B71C1C", va="top", ha="right",
              bbox=dict(boxstyle="round,pad=0.3", fc="#FFEBEE", ec="#B71C1C", alpha=0.9))
