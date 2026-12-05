@@ -141,7 +141,7 @@ axes[0].set_yscale("log")
 axes[0].set_ylabel("Latency (ms, log)")
 axes[0].set_title("INT4 GEMM v0->v3 (1024^3, RTX 5060 Laptop)", fontweight="bold", fontsize=10.5)
 axes[0].set_ylim(0.1, 8)
-axes[0].annotate("31x faster", xy=(3, 0.21), xytext=(3, 0.6),
+axes[0].annotate("31x faster", xy=(3, 0.5), xytext=(3, 1.6),
                  arrowprops=dict(arrowstyle="->", color=C_BEST, lw=1.8),
                  fontsize=10, color=C_BEST, fontweight="bold", ha="center")
 axes[0].text(0.97, 0.95, "v3 代价：A 也被量化\n误差 6.47% -> 8.87%",
