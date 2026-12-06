@@ -226,6 +226,42 @@ fig.tight_layout()
 fig.savefig(os.path.join(FIG_DIR, "fig0_architecture_v3.png"), bbox_inches="tight", dpi=170)
 plt.close(fig)
 
+
+# ---------------------------------------------------------------
+# 图 5：INT4 outlier 污染（正常权重量化误差 vs outlier 幅度）
+# ---------------------------------------------------------------
+amp = ["1", "2", "4", "8", "16"]
+mean_normal = [0.01759, 0.02259, 0.03792, 0.06821, 0.13518]
+max_normal = [0.0357, 0.1338, 0.4978, 0.4993, 0.5000]
+
+fig, ax = plt.subplots(figsize=(9, 3.8))
+bars = ax.bar(range(len(amp)), mean_normal, color=C_WARN, width=0.55)
+for b, v in zip(bars, mean_normal):
+    ax.text(b.get_x() + b.get_width()/2, v + 0.004, f"{v:.4f}", ha="center", va="bottom",
+            fontweight="bold", fontsize=11)
+ax.set_xticks(range(len(amp)))
+ax.set_xticklabels([f"{a}x" for a in amp], fontsize=11.5)
+ax.set_xlabel("outlier 幅度（1% 权重被放大 N 倍）", fontsize=11)
+ax.set_ylabel("正常 99% 权重 mean 误差", color=C_WARN, fontsize=11)
+ax.set_ylim(0, 0.16)
+ax.tick_params(axis="y", labelcolor=C_WARN)
+
+ax2 = ax.twinx()
+ax2.plot(range(len(amp)), max_normal, color=C_BEST, marker="o", lw=2)
+for x, v in zip(range(len(amp)), max_normal):
+    ax2.text(x, v + 0.015, f"{v:.3f}", ha="center", va="bottom", color=C_BEST, fontsize=10.5, fontweight="bold")
+ax2.set_ylabel("正常 99% 权重 max 误差（封顶 0.5）", color=C_BEST, fontsize=11)
+ax2.set_ylim(0, 0.62)
+ax2.tick_params(axis="y", labelcolor=C_BEST)
+
+ax.set_title("INT4 outlier 污染：1% 的 outlier 让同 group 正常权重误差线性放大", fontweight="bold", fontsize=13)
+ax.text(0.02, 0.92, "amp 16× → mean 误差 7.7×（0.0176 → 0.1352）\nmax 误差封顶 0.5 = W 满幅（正常权重被量化成 0）",
+        transform=ax.transAxes, fontsize=10.5, color="#B71C1C", va="top",
+        bbox=dict(boxstyle="round,pad=0.3", fc="#FFEBEE", ec="#B71C1C", alpha=0.9))
+fig.tight_layout()
+fig.savefig(os.path.join(FIG_DIR, "fig5_outlier_pollution.png"), bbox_inches="tight")
+plt.close(fig)
+
 print("已生成:")
 for f in sorted(os.listdir(FIG_DIR)):
     print(f"  {f}  ({os.path.getsize(os.path.join(FIG_DIR, f))} bytes)")

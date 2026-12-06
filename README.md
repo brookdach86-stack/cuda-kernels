@@ -338,3 +338,5 @@ cuBLAS在4096→8192之间只从34.6降到34.0 TFLOPS——几乎没降，说明
 | `v3.cu` | 原生 s4 tensor core，A 也量化为 int4 | 0.171 ms（2.4×） |
 
 **v3 进阶实验的负结果**（详见 `int4_gemm/README.md`）：在 v3 上试了 swizzle、shared relay、cp.async multi-stage，**对 int4 全部无收益甚至回退**。根因是 int4 把数据量压到 fp32 的 1/8，访存不是瓶颈——multi-stage 靠藏访存延迟吃饭，自然用不上。这条结论直接反推阶段 3 CUTLASS 级 GEMM 的优化取舍。
+
+**算法侧精度归因**（详见 `int4_gemm/precision_report.md`）：量化精度三问——group_size 均匀分布下无感（<1pp）、W4A4 比 W4A16 差 2~3.5pp、outlier 是头号杀手（1% outlier 让正常权重误差线性放大 7.7×）。结论：**误差来源排序 outlier ≫ A 量化 > group_size**，缩 group 救不了 outlier，得靠 AWQ 激活感知缩放——导向阶段 2。

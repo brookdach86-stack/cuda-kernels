@@ -130,6 +130,16 @@ build.bat v3_multistage 1024 1024 1024
 - 每 `GROUP_SIZE=128` 个权重共享一个 fp32 scale（`amax/7`）
 - 参考实现先反量化成 fp32 再算，因此 `kernel_err` 只反映 kernel 实现误差；`quant_err` 才是 int4 量化本身的精度损失
 
-## 精度观察（留给阶段 2 的实验点）
+## 精度归因报告（阶段 1 算法侧，已补上）
 
-group=128 时量化误差 6.47%（相对）。缩小 group（如 32/64）或改用 AWQ 的激活感知缩放，是阶段 2 要回答的问题——**算法侧的粒度选择如何反推 kernel 侧的 scale 布局**。
+量化精度归因的完整实验与结论见 **[precision_report.md](precision_report.md)**，配套脚本 [precision_scan.cu](precision_scan.cu)。三个问题一句话结论：
+
+| 问题 | 结论 |
+| --- | --- |
+| group_size（32/64/128/256） | 均匀分布下缩 group 几乎无收益（<1pp），只白增 scale 存储；收益只在有 outlier 时显现 |
+| W4A16 vs W4A4 | W4A4 系统性差 2~3.5pp，差距随 gs 增大——A 量化是误差第二来源 |
+| outlier 污染 | 头号杀手：1% 的 outlier 让正常 99% 权重 mean 误差线性放大（amp 16× → 误差 7.7×），正常权重被「量化成 0」 |
+
+**误差来源排序：outlier ≫ A 量化 > group_size。** 缩 group 救不了 outlier，得靠 AWQ 的激活感知缩放（或 GPTQ 的误差补偿）——这直接导向阶段 2。
+
+![outlier 污染](../figures/fig5_outlier_pollution.png)
