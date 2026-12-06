@@ -12,22 +12,22 @@
 
 单卡RTX 5060 Laptop上手写CUDA kernel——从vector add一路到Tensor Core WMMA。每个kernel都有V0→final迭代链，用Nsight Compute在每一步定位硬件瓶颈。
 
-**Reduce V0→V7 是所有后续项目的方法论蓝图**——这里练出来的partial+reduce模式直接复用到FlashAttention backward，Reduce V5踩过的「block太少→smem overhead反而拖慢」这条rule指导了FP8 PagedAttention的scale粒度选择：
+**Reduce V0→V7 是所有后续项目的方法论蓝图**——这里沉淀的 partial+reduce 模式直接复用到FlashAttention backward，Reduce V5踩过的「block太少→smem overhead反而拖慢」这条rule指导了FP8 PagedAttention的scale粒度选择：
 
 | Version | 症状 | NCU定位的根因 | 解法 |
 | ------- | ---- | ------------- | ---- |
-| V0 | 死慢 | 串行规约，0 SM occupancy | 改warp-parallel |
-| V1 | 还是慢 | non-coalesced reads | 调整读顺序 |
-| V3 | bank conflict | smem stride导致4个thread撞同一个bank | 加padding |
+| V0 | 极慢 | 串行规约，0 SM occupancy | 改warp-parallel |
+| V1 | 仍然慢 | non-coalesced reads | 调整读顺序 |
+| V3 | bank conflict | smem stride导致4 个 thread 命中同一个 bank | 加padding |
 | V5 | BW%卡在15% | smem atomic_add 4-way bank conflict | 改两阶段规约 |
 | V6 | BW%→85% | 消除atomic竞争 + register存partial | 每个warp把partial写到不同bank，再跨warp规约 |
 | V7 | 伪double buffering | 两个buffer轮着用但prefetch时机错了，反而更慢 | 修正prefetch cadence |
 
-其他坑：
+关键陷阱：
 
 - register spill到local memory直接让latency翻倍（`Register/register_spill.cu`）
 - 伪cp.async double buffering——看起来轮了两个buffer但prefetch时机不对，反而比单buffer慢（`GEMM/gemm_double_buffer.cu`）
-- WMMA fragment布局和文档写的不一样——K/N stride搞反了，编译过了但结果是错的，花了一天才debug出来
+- WMMA fragment布局和文档写的不一样——K/N stride 反了，编译通过但结果错误
 
 ## 1. Vector Add & Grid Stride
 
@@ -63,7 +63,7 @@
 | `内存管理/合并访问/coalesced_access.cu` | Coalesced access——同warp读连续地址最快 |
 | `内存管理/向量化加载/main.cu` | `float4`一次读128 bit |
 | `内存管理/向量化加载/vector_alignment.cu` | 没对齐会多一次load |
-| `内存管理/共享内存Bank冲突优化/usaul_confict.cu` | Bank conflict：多thread撞同一个bank→串行化 |
+| `内存管理/共享内存Bank冲突优化/usaul_confict.cu` | Bank conflict：多 thread 命中同一个 bank→串行化 |
 | `内存管理/内存访问优化实战/matrix_transpose_optimization.cu` | 矩阵转置——用shared memory把列写改成行写 |
 | `内存管理/内存访问优化实战/coding_convention_optimization.cu` | 源码写法不同，编译器优化结果差很多 |
 
@@ -81,7 +81,7 @@ Bank conflict发生在≥2个thread（32个里）落到同一个bank地址——
 | `内存管理/.Warp级原语/Warp_width.cu` | `__shfl_xor_sync`——蝶形交换 |
 | `内存管理/.Warp级原语/__activemask()and__syncwarp().cu` | `__activemask()` + `__syncwarp()` |
 
-Warp是CUDA最小执行单位——32个thread锁在一起。Shuffle在register层面传数据，比shared memory快一步。
+Warp是CUDA最小执行单位——32 个 thread 同步调度。Shuffle在register层面传数据，比shared memory快一步。
 
 ---
 
@@ -96,9 +96,9 @@ Warp是CUDA最小执行单位——32个thread锁在一起。Shuffle在register�
 | `V2_share.cu` | 数据先搬到shared memory再规约 | — | Single block |
 | `V3_Blocks.cu` | 每个block规约一部分，host再加起来 | — | Single block |
 | `V4.cu` | warp内不用`__syncthreads`——省同步开销 | 0.545 ms | 结果正确 |
-| `V5.cu` | Warp shuffle干掉最后32步shared memory | 0.498 ms | 正确（bug修了） |
-| `V6.cu` | 两阶段规约消除atomicAdd竞争 | 0.449 ms | 正确（bug修了） |
-| `V7.cu` | float4向量化 + 两阶段规约 | 0.592 ms | 正确（bug修了） |
+| `V5.cu` | Warp shuffle干掉最后32步shared memory | 0.498 ms | 正确（已修复） |
+| `V6.cu` | 两阶段规约消除atomicAdd竞争 | 0.449 ms | 正确（已修复） |
+| `V7.cu` | float4向量化 + 两阶段规约 | 0.592 ms | 正确（已修复） |
 
 RTX 5060 Laptop上测，N = 1<<24 = 16M，cudaEvent计时 + Nsight Compute profiling。
 
@@ -109,15 +109,15 @@ RTX 5060 Laptop上测，N = 1<<24 = 16M，cudaEvent计时 + Nsight Compute profi
 | `V2_share.cu` | — | — | — | — | — | — | Single block |
 | `V3_Blocks.cu` | — | — | — | — | — | — | Single block |
 | `V4.cu` | 0.545 ms | 28.11 | 24.91 | 74.93 | 3.55 | 66.55 | 正确 |
-| `V5.cu` | 0.498 ms | — | — | — | — | — | 正确（bug修了） |
-| `V6.cu` | 0.449 ms | — | — | — | — | — | 正确（bug修了） |
-| `V7.cu` | 0.592 ms | — | — | — | — | — | 正确（bug修了） |
+| `V5.cu` | 0.498 ms | — | — | — | — | — | 正确（已修复） |
+| `V6.cu` | 0.449 ms | — | — | — | — | — | 正确（已修复） |
+| `V7.cu` | 0.592 ms | — | — | — | — | — | 正确（已修复） |
 
 **关键发现**：
 
 1. V0–V3都是single-block设计；N/2超过1024 limit时kernel静默失败，只能跑小N。V4+改成multi-block才能跑大N。
 2. V5–V7都有bug并修了：
-   - **V5**：512个thread全执行warp shuffle然后`if (tid % 32 == 0) atomicAdd`——所有16个warp的lane 0都加了垃圾smem值。修法：shuffle包在`if (tid < 32)`里，只让`tid==0`做atomicAdd
+   - **V5**：512个thread全执行warp shuffle然后`if (tid % 32 == 0) atomicAdd`——所有 16 个 warp 的 lane 0 都累加了无效的 shared memory 值。修法：shuffle包在`if (tid < 32)`里，只让`tid==0`做atomicAdd
    - **V6/V7**：`reduce_final`只read前512个partial；block count>512时后面的数据被丢了。修法：每个thread `for (i = tid; i < num_blocks; i += BLOCK_SIZE)` 遍历所有partial
 3. V4 DRAM只有24.91%，L2 Hit只有3.55%——数据太大（64 MB）主要走HBM但带宽没饱和。V6两阶段规约最快（0.449ms）。V7用float4向量化反而最慢——alignment overhead抵消了向量化收益（memory-bound场景）。
 
@@ -234,9 +234,9 @@ NSYS timeline，不是单kernel视角：
 更多观察：
 
 1. 1024³时所有版本DRAM都不到2%——三个矩阵总共12 MB，L2有32 MB，全放cache里了。所以V2 shared memory提速不明显（只有1.15×）。
-2. 4096³时V3的领先扩大到3.81×——register tiling真正减少了global memory访问次数。V3 SM只有32.97%（远低于V2的81%）但靠减少内存流量赢了——瓶颈在内存，SM闲着没事。
+2. 4096³时V3的领先扩大到3.81×——register tiling真正减少了global memory访问次数。V3 SM只有32.97%（远低于V2的81%）但靠减少内存流量赢了——瓶颈在内存，SM 处于空闲。
 3. 8192³时所有版本L2 Hit降到42-50%（V3在4096时还有66.5%）——数据放不进cache了。V3还是领先4.05×，V2/V4差不多（1.63×）。V2和V4指标几乎一样（SM～81%, DRAM～12.7%, L1=0%, L2～49.7%）——这个size下double buffering没额外收益。
-4. V1 L1 Hit到94.98%——naive实现反复读相同的行/列，数据留在L1里。但它DRAM只有8.27%，SM 76.84%——既没榨带宽也没榨算力，慢纯粹是访问模式烂。
+4. V1 L1 Hit到94.98%——naive实现反复读相同的行/列，数据留在L1里。但它DRAM只有8.27%，SM 76.84%——既没榨带宽也没榨算力，慢纯粹是访问模式差。
 5. V2/V4 L1 Hit = 0%——数据搬到shared memory做tiling后，L1不再cache global memory访问。这是正常的，不是bug。
 
 优化路径是一步步减内存：global → shared → register → load和compute overlap。
@@ -275,7 +275,7 @@ Load和compute在**同一个warp内是串行的**——32个thread要么load要�
 **根因3：L1 Hit = 0%**
 V4的小32×32 tile导致数据load完立刻从L1被evict；V3的128×128 tile有14.93% L1 hit rate。
 
-**结论**：V4慢不是因为double buffering，而是因为V4用了32×32小tile + 没有register tiling + 伪double buffering。正确的进化路径是V3（128×128 register tiling）→ 加`cp.async` double buffering，不是在V2（32×32）上写手搓double buffering。
+**结论**：V4慢不是因为double buffering，而是因为V4用了32×32小tile + 没有register tiling + 伪double buffering。正确的进化路径是V3（128×128 register tiling）→ 加`cp.async` double buffering，不是在V2（32×32）上写手写 double buffering。
 
 ---
 
@@ -349,7 +349,7 @@ k5 在 1024³ 是 92.00 us（23.3 TFLOPS，80.9% of cuBLAS），8192³ 是 54823
 | `v2.cu` | float4 向量化加载 + shared padding 消 bank conflict | 0.411 ms（2.28×） |
 | `v3.cu` | 原生 s4 tensor core，A 也量化为 int4 | 0.171 ms（2.4×） |
 
-**v3 进阶实验的负结果**（详见 `int4_gemm/README.md`）：在 v3 上试了 swizzle、shared relay、cp.async multi-stage，**对 int4 全部无收益甚至回退**。根因是 int4 把数据量压到 fp32 的 1/8，访存不是瓶颈——multi-stage 靠藏访存延迟吃饭，自然用不上。这条结论直接反推阶段 3 CUTLASS 级 GEMM 的优化取舍。
+**v3 进阶实验的负结果**（详见 `int4_gemm/README.md`）：在 v3 上试了 swizzle、shared relay、cp.async multi-stage，**对 int4 全部无收益甚至回退**。根因是 int4 把数据量压到 fp32 的 1/8，访存不是瓶颈——multi-stage 依赖隐藏访存延迟，自然用不上。这条结论直接反推阶段 3 CUTLASS 级 GEMM 的优化取舍。
 
 **算法侧精度笔记**（详见 `int4_gemm/precision_report.md`）：扫了 group_size、W4A16 vs W4A4、outlier 三件事。精度损失排序是 outlier > A 量化 > group_size——均匀分布下 group_size 影响不到 1pp，outlier 才是主要问题，缩 group 救不了它，得靠 AWQ 的激活感知缩放，接阶段 2。
 
