@@ -357,9 +357,9 @@ k5 在 1024³ 是 92.00 us（23.3 TFLOPS，80.9% of cuBLAS），8192³ 是 54823
 
 ---
 
-## 12. FlashAttention (CUDA) — 阶段 3（后段，保留）
+## 12. FlashAttention (CUDA)
 
-CUTLASS 级 GEMM（阶段 3 主体，k1→k8）见第 9 节。FlashAttention 核心已在 Triton 版掌握，CUDA 版保留作对照。
+CUTLASS 级 GEMM（阶段 3 主体，k1→k8）见第 9 节。FlashAttention 的 CUDA 版与 Triton 版互为对照，两版都用 online softmax + 分块，可直接对比手写 CUDA 与 Triton 的取舍。
 
 `flash_attention/`：CUDA 版 FlashAttention，Q 分块 + K/V 分块 + online softmax，S=QK^T 与 O=PV 都上 WMMA tensor core。S=256/D=64 下 0.121 → 0.043 ms（2.8×），max|diff| 2.5e-6。
 
@@ -370,3 +370,5 @@ CUTLASS 级 GEMM（阶段 3 主体，k1→k8）见第 9 节。FlashAttention 核
 | `v2.cu` | S 与 O 都走 WMMA，P 转 f16 回填 | 0.043 ms（2.8×） |
 
 **关键负结果**：v1 只把 S 搬进 tensor core、O 仍是标量，反而比 v0 慢 4.7×——每 warp 只有 16 线程活跃做 softmax/O，且 S 的 store/load 开销倒挂。tensor core 优势必须「两条 GEMM 一起搬」才成立。这条结论直接反推后续 Triton/FP8 版 FlashAttention 的融合粒度取舍。
+
+![FlashAttention v0-v2](https://ghfast.top/https://raw.githubusercontent.com/brookdach86-stack/cuda-kernels/main/figures/fig7_flashattention_v0v2.png)
