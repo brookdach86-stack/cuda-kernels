@@ -19,6 +19,6 @@ plt.tight_layout()
 
 outdir = r'D:\gpgpu-systems\cuda-kernels\figures'
 os.makedirs(outdir, exist_ok=True)
-out = os.path.join(outdir, 'fig6_gemm_tflops_k8.png')
+out = os.path.join(outdir, 'fig6_gemm_tflops_k8_v2.png')
 plt.savefig(out, dpi=150, bbox_inches='tight')
 print('saved', out)
