@@ -340,3 +340,17 @@ cuBLAS在4096→8192之间只从34.6降到34.0 TFLOPS——几乎没降，说明
 **v3 进阶实验的负结果**（详见 `int4_gemm/README.md`）：在 v3 上试了 swizzle、shared relay、cp.async multi-stage，**对 int4 全部无收益甚至回退**。根因是 int4 把数据量压到 fp32 的 1/8，访存不是瓶颈——multi-stage 靠藏访存延迟吃饭，自然用不上。这条结论直接反推阶段 3 CUTLASS 级 GEMM 的优化取舍。
 
 **算法侧精度笔记**（详见 `int4_gemm/precision_report.md`）：扫了 group_size、W4A16 vs W4A4、outlier 三件事。精度损失排序是 outlier > A 量化 > group_size——均匀分布下 group_size 影响不到 1pp，outlier 才是主要问题，缩 group 救不了它，得靠 AWQ 的激活感知缩放，接阶段 2。
+
+---
+
+## 12. FlashAttention (CUDA) — 阶段 3
+
+`flash_attention/`：CUDA 版 FlashAttention，Q 分块 + K/V 分块 + online softmax，S=QK^T 与 O=PV 都上 WMMA tensor core。S=256/D=64 下 0.121 → 0.043 ms（2.8×），max|diff| 2.5e-6。
+
+| Version | 改了什么 | Latency (S=256) |
+| ------ | --------- | ------ |
+| `v0.cu` | 标量分块 + online softmax，每线程一行 query | 0.121 ms |
+| `v1.cu` | S=QK^T 用 WMMA，O=PV 仍标量 | 0.574 ms（**回退 4.7×**） |
+| `v2.cu` | S 与 O 都走 WMMA，P 转 f16 回填 | 0.043 ms（2.8×） |
+
+**关键负结果**：v1 只把 S 搬进 tensor core、O 仍是标量，反而比 v0 慢 4.7×——每 warp 只有 16 线程活跃做 softmax/O，且 S 的 store/load 开销倒挂。tensor core 优势必须「两条 GEMM 一起搬」才成立。这条结论直接反推后续 Triton/FP8 版 FlashAttention 的融合粒度取舍。
