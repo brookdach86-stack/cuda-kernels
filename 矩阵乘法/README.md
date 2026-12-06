@@ -39,7 +39,7 @@ nvcc -O3 -std=c++17 -arch=sm_120 -lineinfo -DGEMM_M=8192 -DGEMM_N=8192 -DGEMM_K=
 | k8 | 56408 us | 19.5 | 57.6% |
 | cuBLAS | 32514 us | 33.8 | 100.0% |
 
-![GEMM k1-k8 TFLOPS](figures/gemm_tflops.png)
+![GEMM k1-k8 TFLOPS](https://ghfast.top/https://raw.githubusercontent.com/brookdach86-stack/cuda-kernels/main/figures/fig6_gemm_tflops_k8.png)
 
 ## 三大组件逐个拆
 

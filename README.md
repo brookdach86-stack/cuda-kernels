@@ -281,6 +281,8 @@ V4的小32×32 tile导致数据load完立刻从L1被evict；V3的128×128 tile�
 
 ## 9. Tensor Core GEMM (WMMA) → CUTLASS 级 GEMM — 阶段 3
 
+![gemm_k8](https://ghfast.top/https://raw.githubusercontent.com/brookdach86-stack/cuda-kernels/main/figures/fig6_gemm_tflops_k8.png)
+
 RTX 5060 Laptop，CUDA 12.x，FP32累加。REPS=100取平均；4096³以上跳过CPU验证（太慢）。
 
 ### 4096³

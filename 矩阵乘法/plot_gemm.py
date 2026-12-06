@@ -17,8 +17,8 @@ ax.legend()
 ax.grid(True, alpha=0.3)
 plt.tight_layout()
 
-outdir = r'D:\gpgpu-systems\cuda-kernels\矩阵乘法\figures'
+outdir = r'D:\gpgpu-systems\cuda-kernels\figures'
 os.makedirs(outdir, exist_ok=True)
-out = os.path.join(outdir, 'gemm_tflops.png')
+out = os.path.join(outdir, 'fig6_gemm_tflops_k8.png')
 plt.savefig(out, dpi=150)
 print('saved', out)
