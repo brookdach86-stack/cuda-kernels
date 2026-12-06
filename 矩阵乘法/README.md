@@ -39,6 +39,8 @@ nvcc -O3 -std=c++17 -arch=sm_120 -lineinfo -DGEMM_M=8192 -DGEMM_N=8192 -DGEMM_K=
 | k8 | 56408 us | 19.5 | 57.6% |
 | cuBLAS | 32514 us | 33.8 | 100.0% |
 
+![GEMM k1-k8 TFLOPS](figures/gemm_tflops.png)
+
 ## 三大组件逐个拆
 
 ### 1. Epilogue 融合（k6）—— 融合换带宽
