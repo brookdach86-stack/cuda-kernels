@@ -279,7 +279,7 @@ V4的小32×32 tile导致数据load完立刻从L1被evict；V3的128×128 tile�
 
 ---
 
-## 9. Tensor Core GEMM (WMMA)
+## 9. Tensor Core GEMM (WMMA) → CUTLASS 级 GEMM — 阶段 3
 
 RTX 5060 Laptop，CUDA 12.x，FP32累加。REPS=100取平均；4096³以上跳过CPU验证（太慢）。
 
@@ -306,6 +306,18 @@ RTX 5060 Laptop，CUDA 12.x，FP32累加。REPS=100取平均；4096³以上跳�
 | cuBLAS | 32346.58 us | 34.0 | 100.0% |
 
 cuBLAS在4096→8192之间只从34.6降到34.0 TFLOPS——几乎没降，说明cuBLAS在8192还没撞带宽墙。手写k5从21.5降到19.6（约9%），说明手写的访问模式不如cuBLAS，大size时被拖得更多。
+
+### CUTLASS 级三大组件（k6/k7/k8，1024³）
+
+在 k5 基础上补齐 epilogue / swizzle / multi-stage，完整报告见 [`矩阵乘法/README.md`](矩阵乘法/README.md)：
+
+| Kernel | 组件 | Latency (1024³) | 结论 |
+| ------ | ---- | --------- | ---- |
+| k6 | epilogue（bias+ReLU 融合） | 118.88 us | 单测 GEMM 负收益，融合进网络省一次 elementwise 遍历 |
+| k7 | CTA swizzle（XOR 打散） | 92.72 us | ≈k5，1024³ 数据全在 L2，无冲突可缓解 |
+| k8 | 3-stage 流水线 | 99.61 us | 回退，访存非瓶颈时多 stage 无用 |
+
+k5 在 1024³ 是 92.00 us（23.3 TFLOPS，80.9% of cuBLAS）。三大"高级组件"在 1024³ 全部负收益或零收益——根因是数据全在 L2、访存非瓶颈，和阶段 1 int4 GEMM 的 v3 进阶负结果一致。CUTLASS 级优化要 ≥8192³ 才体现价值。
 
 ---
 
@@ -343,7 +355,9 @@ cuBLAS在4096→8192之间只从34.6降到34.0 TFLOPS——几乎没降，说明
 
 ---
 
-## 12. FlashAttention (CUDA) — 阶段 3
+## 12. FlashAttention (CUDA) — 阶段 3（后段，保留）
+
+CUTLASS 级 GEMM（阶段 3 主体，k1→k8）见第 9 节。FlashAttention 核心已在 Triton 版掌握，CUDA 版保留作对照。
 
 `flash_attention/`：CUDA 版 FlashAttention，Q 分块 + K/V 分块 + online softmax，S=QK^T 与 O=PV 都上 WMMA tensor core。S=256/D=64 下 0.121 → 0.043 ms（2.8×），max|diff| 2.5e-6。
 

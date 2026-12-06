@@ -11,15 +11,15 @@
 #include <cuda_pipeline.h>
 using namespace nvcuda;
 
-#define CHECK_CUDA(expr)                                                                 \
-    do                                                                                   \
-    {                                                                                    \
-        cudaError_t _st = (expr);                                                        \
-        if (_st != cudaSuccess)                                                          \
-        {                                                                                \
+#define CHECK_CUDA(expr)                                                                     \
+    do                                                                                       \
+    {                                                                                        \
+        cudaError_t _st = (expr);                                                            \
+        if (_st != cudaSuccess)                                                              \
+        {                                                                                    \
             fprintf(stderr, "%s:%d CUDA %s\n", __FILE__, __LINE__, cudaGetErrorString(_st)); \
-            exit(1);                                                                     \
-        }                                                                                \
+            exit(1);                                                                         \
+        }                                                                                    \
     } while (0)
 
 constexpr int WARMUP = 10;
@@ -280,6 +280,264 @@ __global__ void k5_rb(const half *A, const half *B, float *C)
         wmma::store_matrix_sync(C + (br + wr * 16) * N + bc + j * 16, fc[j], N, wmma::mem_row_major);
 }
 
+//==================== k6: Epilogue (bias + ReLU) ====================
+// 累加完成后不再直接 store，而是把 accumulator 落 shared，
+// 在 shared 上做 per-column bias + ReLU，再写回 global。
+// 意义：把「GEMM + bias + 激活」融合进一个 kernel，省一次单独的 elementwise 遍。
+__global__ void k6_epilogue(const half *A, const half *B, const float *bias, float *C)
+{
+    int tid = threadIdx.x;
+    int warp_id = tid / 32;
+    int wr = warp_id;
+    int br = blockIdx.y * BM2, bc = blockIdx.x * BN2;
+
+    __shared__ half As[2][BM2 * (BK + PAD)];
+    __shared__ half Bs[2][BK * (BN2 + PAD)];
+    __shared__ float Cs[BM2 * BN2];
+
+    wmma::fragment<wmma::matrix_a, 16, 16, 16, half, wmma::row_major> fa;
+    wmma::fragment<wmma::matrix_b, 16, 16, 16, half, wmma::row_major> fb;
+    wmma::fragment<wmma::accumulator, 16, 16, 16, float> fc[BN2 / 16];
+
+#pragma unroll
+    for (int j = 0; j < BN2 / 16; j++)
+        wmma::fill_fragment(fc[j], 0.0f);
+
+    for (int i = tid; i < BM2 * BK; i += blockDim.x)
+    {
+        int r = i / BK, c = i % BK;
+        As[0][r * (BK + PAD) + c] = A[(br + r) * K + c];
+    }
+    for (int i = tid; i < BK * BN2; i += blockDim.x)
+    {
+        int r = i / BN2, c = i % BN2;
+        Bs[0][r * (BN2 + PAD) + c] = B[r * N + bc + c];
+    }
+    __syncthreads();
+
+    for (int k0 = 0; k0 < K; k0 += BK)
+    {
+        int curr = (k0 / BK) % 2;
+        int next = 1 - curr;
+
+        if (k0 + BK < K)
+        {
+            for (int i = tid; i < BM2 * BK / 2; i += blockDim.x)
+            {
+                int elem = i * 2;
+                int r = elem / BK, c = elem % BK;
+                __pipeline_memcpy_async(&As[next][r * (BK + PAD) + c],
+                                        &A[(br + r) * K + k0 + BK + c],
+                                        sizeof(__half2));
+            }
+            for (int i = tid; i < BK * BN2 / 2; i += blockDim.x)
+            {
+                int elem = i * 2;
+                int r = elem / BN2, c = elem % BN2;
+                __pipeline_memcpy_async(&Bs[next][r * (BN2 + PAD) + c],
+                                        &B[(k0 + BK + r) * N + bc + c],
+                                        sizeof(__half2));
+            }
+            __pipeline_commit();
+        }
+
+        wmma::load_matrix_sync(fa, As[curr] + wr * 16 * (BK + PAD), BK + PAD);
+#pragma unroll
+        for (int j = 0; j < BN2 / 16; j++)
+        {
+            wmma::load_matrix_sync(fb, Bs[curr] + j * 16, BN2 + PAD);
+            wmma::mma_sync(fc[j], fa, fb, fc[j]);
+        }
+
+        if (k0 + BK < K)
+            __pipeline_wait_prior(0);
+        __syncthreads();
+    }
+
+    // epilogue: accumulator 落 shared
+#pragma unroll
+    for (int j = 0; j < BN2 / 16; j++)
+        wmma::store_matrix_sync(&Cs[wr * 16 * BN2 + j * 16], fc[j], BN2, wmma::mem_row_major);
+    __syncthreads();
+
+    // bias + ReLU 后写回 global
+    for (int i = tid; i < BM2 * BN2; i += blockDim.x)
+    {
+        int r = i / BN2, c = i % BN2;
+        float v = Cs[i] + bias[bc + c];
+        C[(br + r) * N + bc + c] = v > 0.0f ? v : 0.0f;
+    }
+}
+
+//==================== k7: CTA swizzle ====================
+// 把 blockIdx.x 与 blockIdx.y 低 3 位异或打散，相邻 CTA 访问不同的列 tile，
+// 缓解 L2 访存冲突（CUTLASS 的 CTA rasterization 思想）。
+// 其余与 k5 完全一致，仅 blockIdx 映射不同。
+__global__ void k7_swizzle(const half *A, const half *B, float *C)
+{
+    int tid = threadIdx.x;
+    int warp_id = tid / 32;
+    int wr = warp_id;
+    int bc = (blockIdx.x ^ (blockIdx.y & 7)) * BN2;
+    int br = blockIdx.y * BM2;
+
+    __shared__ half As[2][BM2 * (BK + PAD)];
+    __shared__ half Bs[2][BK * (BN2 + PAD)];
+
+    wmma::fragment<wmma::matrix_a, 16, 16, 16, half, wmma::row_major> fa;
+    wmma::fragment<wmma::matrix_b, 16, 16, 16, half, wmma::row_major> fb;
+    wmma::fragment<wmma::accumulator, 16, 16, 16, float> fc[BN2 / 16];
+
+#pragma unroll
+    for (int j = 0; j < BN2 / 16; j++)
+        wmma::fill_fragment(fc[j], 0.0f);
+
+    for (int i = tid; i < BM2 * BK; i += blockDim.x)
+    {
+        int r = i / BK, c = i % BK;
+        As[0][r * (BK + PAD) + c] = A[(br + r) * K + c];
+    }
+    for (int i = tid; i < BK * BN2; i += blockDim.x)
+    {
+        int r = i / BN2, c = i % BN2;
+        Bs[0][r * (BN2 + PAD) + c] = B[r * N + bc + c];
+    }
+    __syncthreads();
+
+    for (int k0 = 0; k0 < K; k0 += BK)
+    {
+        int curr = (k0 / BK) % 2;
+        int next = 1 - curr;
+
+        if (k0 + BK < K)
+        {
+            for (int i = tid; i < BM2 * BK / 2; i += blockDim.x)
+            {
+                int elem = i * 2;
+                int r = elem / BK, c = elem % BK;
+                __pipeline_memcpy_async(&As[next][r * (BK + PAD) + c],
+                                        &A[(br + r) * K + k0 + BK + c],
+                                        sizeof(__half2));
+            }
+            for (int i = tid; i < BK * BN2 / 2; i += blockDim.x)
+            {
+                int elem = i * 2;
+                int r = elem / BN2, c = elem % BN2;
+                __pipeline_memcpy_async(&Bs[next][r * (BN2 + PAD) + c],
+                                        &B[(k0 + BK + r) * N + bc + c],
+                                        sizeof(__half2));
+            }
+            __pipeline_commit();
+        }
+
+        wmma::load_matrix_sync(fa, As[curr] + wr * 16 * (BK + PAD), BK + PAD);
+#pragma unroll
+        for (int j = 0; j < BN2 / 16; j++)
+        {
+            wmma::load_matrix_sync(fb, Bs[curr] + j * 16, BN2 + PAD);
+            wmma::mma_sync(fc[j], fa, fb, fc[j]);
+        }
+
+        if (k0 + BK < K)
+            __pipeline_wait_prior(0);
+        __syncthreads();
+    }
+
+#pragma unroll
+    for (int j = 0; j < BN2 / 16; j++)
+        wmma::store_matrix_sync(C + (br + wr * 16) * N + bc + j * 16, fc[j], N, wmma::mem_row_major);
+}
+
+//==================== k8: 3-stage pipeline ====================
+// 双缓冲扩成 3 级 stage，在途 cp.async 指令更多，隐藏更深的访存延迟。
+// 用 prologue 预取前 2 个 stage，循环内 wait_prior(1) 只等最老 stage 就绪。
+__global__ void k8_multistage(const half *A, const half *B, float *C)
+{
+    int tid = threadIdx.x;
+    int warp_id = tid / 32;
+    int wr = warp_id;
+    int br = blockIdx.y * BM2, bc = blockIdx.x * BN2;
+
+    constexpr int STAGES = 3;
+    __shared__ half As[STAGES][BM2 * (BK + PAD)];
+    __shared__ half Bs[STAGES][BK * (BN2 + PAD)];
+
+    wmma::fragment<wmma::matrix_a, 16, 16, 16, half, wmma::row_major> fa;
+    wmma::fragment<wmma::matrix_b, 16, 16, 16, half, wmma::row_major> fb;
+    wmma::fragment<wmma::accumulator, 16, 16, 16, float> fc[BN2 / 16];
+
+#pragma unroll
+    for (int j = 0; j < BN2 / 16; j++)
+        wmma::fill_fragment(fc[j], 0.0f);
+
+    // prologue: 提交前 STAGES-1 个 stage 的加载
+#pragma unroll
+    for (int s = 0; s < STAGES - 1; s++)
+    {
+        int k = s * BK;
+        for (int i = tid; i < BM2 * BK / 2; i += blockDim.x)
+        {
+            int elem = i * 2;
+            int r = elem / BK, c = elem % BK;
+            __pipeline_memcpy_async(&As[s][r * (BK + PAD) + c],
+                                    &A[(br + r) * K + k + c],
+                                    sizeof(__half2));
+        }
+        for (int i = tid; i < BK * BN2 / 2; i += blockDim.x)
+        {
+            int elem = i * 2;
+            int r = elem / BN2, c = elem % BN2;
+            __pipeline_memcpy_async(&Bs[s][r * (BN2 + PAD) + c],
+                                    &B[(k + r) * N + bc + c],
+                                    sizeof(__half2));
+        }
+        __pipeline_commit();
+    }
+
+    for (int k0 = 0; k0 < K; k0 += BK)
+    {
+        int stage = (k0 / BK) % STAGES;
+        __pipeline_wait_prior(STAGES - 2);
+        __syncthreads();
+
+        int kload = k0 + (STAGES - 1) * BK;
+        if (kload < K)
+        {
+            int sload = (kload / BK) % STAGES;
+            for (int i = tid; i < BM2 * BK / 2; i += blockDim.x)
+            {
+                int elem = i * 2;
+                int r = elem / BK, c = elem % BK;
+                __pipeline_memcpy_async(&As[sload][r * (BK + PAD) + c],
+                                        &A[(br + r) * K + kload + c],
+                                        sizeof(__half2));
+            }
+            for (int i = tid; i < BK * BN2 / 2; i += blockDim.x)
+            {
+                int elem = i * 2;
+                int r = elem / BN2, c = elem % BN2;
+                __pipeline_memcpy_async(&Bs[sload][r * (BN2 + PAD) + c],
+                                        &B[(kload + r) * N + bc + c],
+                                        sizeof(__half2));
+            }
+            __pipeline_commit();
+        }
+
+        wmma::load_matrix_sync(fa, As[stage] + wr * 16 * (BK + PAD), BK + PAD);
+#pragma unroll
+        for (int j = 0; j < BN2 / 16; j++)
+        {
+            wmma::load_matrix_sync(fb, Bs[stage] + j * 16, BN2 + PAD);
+            wmma::mma_sync(fc[j], fa, fb, fc[j]);
+        }
+        __syncthreads();
+    }
+
+#pragma unroll
+    for (int j = 0; j < BN2 / 16; j++)
+        wmma::store_matrix_sync(C + (br + wr * 16) * N + bc + j * 16, fc[j], N, wmma::mem_row_major);
+}
+
 //==================== Fragment 数据分布探索 ====================
 // 每个 lane 把自己的 8 个 half 写到 global memory 的对应位置
 __global__ void k0_explore_fragment(const half *A, float *out)
@@ -395,6 +653,17 @@ void cpu_ref(const half *A, const half *B, float *C)
     delete[] Bf;
 }
 
+void cpu_ref_epilogue(const half *A, const half *B, const float *bias, float *C)
+{
+    cpu_ref(A, B, C);
+    for (int i = 0; i < M; i++)
+        for (int j = 0; j < N; j++)
+        {
+            float v = C[i * N + j] + bias[j];
+            C[i * N + j] = v > 0.0f ? v : 0.0f;
+        }
+}
+
 ErrStats err_stats(const float *got, const float *ref, int n)
 {
     double sum = 0.0;
@@ -417,6 +686,9 @@ void run_k2(const half *a, const half *b, float *c) { k2_smem<<<dim3(N / BN, M /
 void run_k3(const half *a, const half *b, float *c) { k3_pad<<<dim3(N / BN, M / BM), (BM / 16) * (BN / 16) * 32>>>(a, b, c); }
 void run_k4(const half *a, const half *b, float *c) { k4_db<<<dim3(N / BN, M / BM), (BM / 16) * (BN / 16) * 32>>>(a, b, c); }
 void run_k5(const half *a, const half *b, float *c) { k5_rb<<<dim3(N / BN2, M / BM2), (BM2 / 16) * 32>>>(a, b, c); }
+void run_k6(const half *a, const half *b, const float *bias, float *c) { k6_epilogue<<<dim3(N / BN2, M / BM2), (BM2 / 16) * 32>>>(a, b, bias, c); }
+void run_k7(const half *a, const half *b, float *c) { k7_swizzle<<<dim3(N / BN2, M / BM2), (BM2 / 16) * 32>>>(a, b, c); }
+void run_k8(const half *a, const half *b, float *c) { k8_multistage<<<dim3(N / BN2, M / BM2), (BM2 / 16) * 32>>>(a, b, c); }
 
 // alpha/beta 放在静态存储里。默认 host pointer mode 下 cuBLAS 会在调用时读取它们；
 // 用静态地址避免异步 GEMM 还在跑时栈上的标量已经失效。
@@ -584,6 +856,8 @@ int main()
     ok = check_kernel("k3", run_k3, dA, dB, dC, hC, hCpu, hK1, false) && ok;
     ok = check_kernel("k4", run_k4, dA, dB, dC, hC, hCpu, hK1, false) && ok;
     ok = check_kernel("k5", run_k5, dA, dB, dC, hC, hCpu, hK1, false) && ok;
+    ok = check_kernel("k7", run_k7, dA, dB, dC, hC, hCpu, hK1, false) && ok;
+    ok = check_kernel("k8", run_k8, dA, dB, dC, hC, hCpu, hK1, false) && ok;
 
     CHECK_CUDA(cudaMemset(dC, 0, M * N * sizeof(float)));
     gemm_cublas(handle, dA, dB, dC);
@@ -601,6 +875,8 @@ int main()
     float ms3 = bench(run_k3, dA, dB, dC);
     float ms4 = bench(run_k4, dA, dB, dC);
     float ms5 = bench(run_k5, dA, dB, dC);
+    float ms7 = bench(run_k7, dA, dB, dC);
+    float ms8 = bench(run_k8, dA, dB, dC);
     float msc = bench_cublas(handle, dA, dB, dC);
     double flops = 2.0 * M * N * K;
     auto report = [&](const char *name, float ms)
@@ -615,7 +891,52 @@ int main()
     report("k3", ms3);
     report("k4", ms4);
     report("k5", ms5);
+    report("k7", ms7);
+    report("k8", ms8);
     report("cuBLAS", msc);
+
+    // ==== k6: epilogue (bias + ReLU) ====
+    float *hBias = new float[N];
+    for (int i = 0; i < N; i++)
+        hBias[i] = (rand() % 100) / 50.0f - 1.0f;
+    float *dBias = nullptr;
+    CHECK_CUDA(cudaMalloc(&dBias, N * sizeof(float)));
+    CHECK_CUDA(cudaMemcpy(dBias, hBias, N * sizeof(float), cudaMemcpyHostToDevice));
+
+    float *hCpuEpi = new float[M * N];
+    cpu_ref_epilogue(hA, hB, hBias, hCpuEpi);
+
+    CHECK_CUDA(cudaMemset(dC, 0, M * N * sizeof(float)));
+    run_k6(dA, dB, dBias, dC);
+    CHECK_CUDA(cudaGetLastError());
+    CHECK_CUDA(cudaMemcpy(hC, dC, M * N * sizeof(float), cudaMemcpyDeviceToHost));
+    ErrStats epi = err_stats(hC, hCpuEpi, M * N);
+    bool epi_pass = epi.max_abs <= CPU_MAX_ABS_LIMIT;
+    printf("\n==== Epilogue (k6: bias + ReLU) ====\n");
+    printf("k6_epi  avg_vs_cpu %.6f  max_vs_cpu %.6f   %s\n", epi.avg, epi.max_abs, epi_pass ? "PASS" : "FAIL");
+    ok = epi_pass && ok;
+
+    for (int i = 0; i < WARMUP; i++)
+        run_k6(dA, dB, dBias, dC);
+    CHECK_CUDA(cudaDeviceSynchronize());
+    cudaEvent_t t0, t1;
+    CHECK_CUDA(cudaEventCreate(&t0));
+    CHECK_CUDA(cudaEventCreate(&t1));
+    CHECK_CUDA(cudaEventRecord(t0));
+    for (int i = 0; i < REPS; i++)
+        run_k6(dA, dB, dBias, dC);
+    CHECK_CUDA(cudaEventRecord(t1));
+    CHECK_CUDA(cudaEventSynchronize(t1));
+    float ms6 = 0.0f;
+    CHECK_CUDA(cudaEventElapsedTime(&ms6, t0, t1));
+    CHECK_CUDA(cudaEventDestroy(t0));
+    CHECK_CUDA(cudaEventDestroy(t1));
+    ms6 /= REPS;
+    report("k6_epi", ms6);
+
+    cudaFree(dBias);
+    delete[] hBias;
+    delete[] hCpuEpi;
 
     cublasDestroy(handle);
     cudaFree(dA);
