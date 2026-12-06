@@ -1,4 +1,4 @@
-﻿![Original Work](https://img.shields.io/badge/Original-Wain-brightgreen)
+![Original Work](https://img.shields.io/badge/Original-Wain-brightgreen)
 ![GPG Signed](https://img.shields.io/badge/GPG-Signed-brightgreen)
 ![License Apache 2.0](https://img.shields.io/badge/License-Apache%202.0-blue)
 ![Target HW](https://img.shields.io/badge/Target%20HW-RTX%205060%20Laptop%20(sm_120%2C26SM%2C32MB%20L2)-brightgreen)
@@ -307,17 +307,17 @@ RTX 5060 Laptop，CUDA 12.x，FP32累加。REPS=100取平均；4096³以上跳�
 
 cuBLAS在4096→8192之间只从34.6降到34.0 TFLOPS——几乎没降，说明cuBLAS在8192还没撞带宽墙。手写k5从21.5降到19.6（约9%），说明手写的访问模式不如cuBLAS，大size时被拖得更多。
 
-### CUTLASS 级三大组件（k6/k7/k8，1024³）
+### CUTLASS 级三大组件（k6/k7/k8）
 
 在 k5 基础上补齐 epilogue / swizzle / multi-stage，完整报告见 [`矩阵乘法/README.md`](矩阵乘法/README.md)：
 
-| Kernel | 组件 | Latency (1024³) | 结论 |
-| ------ | ---- | --------- | ---- |
-| k6 | epilogue（bias+ReLU 融合） | 118.88 us | 单测 GEMM 负收益，融合进网络省一次 elementwise 遍历 |
-| k7 | CTA swizzle（XOR 打散） | 92.72 us | ≈k5，1024³ 数据全在 L2，无冲突可缓解 |
-| k8 | 3-stage 流水线 | 99.61 us | 回退，访存非瓶颈时多 stage 无用 |
+| Kernel | 组件 | Latency (1024³) | Latency (8192³) | 结论 |
+| ------ | ---- | --------- | --------- | ---- |
+| k6 | epilogue（bias+ReLU 融合） | 118.88 us | 74907 us | 单测 GEMM 负收益，融合进网络省一次 elementwise 遍历 |
+| k7 | CTA swizzle（XOR 打散） | 92.72 us | 55331 us | 两尺寸都 ≈k5，零收益 |
+| k8 | 3-stage 流水线 | 99.61 us | 56408 us | 两尺寸都回退 |
 
-k5 在 1024³ 是 92.00 us（23.3 TFLOPS，80.9% of cuBLAS）。三大"高级组件"在 1024³ 全部负收益或零收益——根因是数据全在 L2、访存非瓶颈，和阶段 1 int4 GEMM 的 v3 进阶负结果一致。CUTLASS 级优化要 ≥8192³ 才体现价值。
+k5 在 1024³ 是 92.00 us（23.3 TFLOPS，80.9% of cuBLAS），8192³ 是 54823 us（20.1 TFLOPS，59.3%）。三大"高级组件"在 1024³ 和 8192³ **全部负收益或零收益**——8192³ 的 A+B=256 MB 已塞不进 32 MB L2，瓶颈转移到 DRAM 带宽：swizzle 缓解的是 L2 slice 冲突（帮不上 DRAM），multistage 藏的访存延迟早被 warp 级并行藏掉。这条负结果和阶段 1 int4 GEMM 的 v3 进阶同源——tensor core GEMM 的瓶颈在计算密度与指令调度，不在访存。
 
 ---
 

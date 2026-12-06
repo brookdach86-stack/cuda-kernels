@@ -28,9 +28,18 @@ constexpr int REPS = 100;
 constexpr float CPU_MAX_ABS_LIMIT = 0.05f;
 constexpr float VS_K1_MAX_ABS_LIMIT = 1.0e-3f;
 
-constexpr int M = 1024;
-constexpr int N = 1024;
-constexpr int K = 1024;
+#ifndef GEMM_M
+#define GEMM_M 1024
+#endif
+#ifndef GEMM_N
+#define GEMM_N 1024
+#endif
+#ifndef GEMM_K
+#define GEMM_K 1024
+#endif
+constexpr int M = GEMM_M;
+constexpr int N = GEMM_N;
+constexpr int K = GEMM_K;
 constexpr int PAD = 8;
 constexpr int BM = 64;
 constexpr int BN = 64;
@@ -832,8 +841,13 @@ int main()
     CHECK_CUDA(cudaFree(dA_test));
     delete[] hA_test;
 
-    printf("CPU reference...\n");
-    cpu_ref(hA, hB, hCpu);
+    // 大尺寸（>4096）CPU 三重循环验证太慢，跳过正确性检查，只跑性能（正确性以 1024³ 已验证为准）
+    bool do_verify = (M <= 4096);
+    if (do_verify)
+    {
+        printf("CPU reference...\n");
+        cpu_ref(hA, hB, hCpu);
+    }
 
     cublasHandle_t handle;
     cublasStatus_t cst = cublasCreate(&handle);
@@ -843,32 +857,35 @@ int main()
         return 1;
     }
 
-    printf("\n==== Correctness ====\n");
-    printf("limits: max|gpu-cpu| <= %.2f,  max|kernel-k1| <= %.1e\n",
-           CPU_MAX_ABS_LIMIT, VS_K1_MAX_ABS_LIMIT);
-    printf("cuBLAS is gated on max_vs_cpu only; its max_vs_k1 column is informational\n");
-    printf("%-8s %12s %12s %12s   %s\n", "kernel", "avg_vs_cpu", "max_vs_cpu", "max_vs_k1", "status");
-
     bool ok = true;
-    ok = check_kernel("k1", run_k1, dA, dB, dC, hC, hCpu, hK1, true) && ok;
-    memcpy(hK1, hC, M * N * sizeof(float));
-    ok = check_kernel("k2", run_k2, dA, dB, dC, hC, hCpu, hK1, false) && ok;
-    ok = check_kernel("k3", run_k3, dA, dB, dC, hC, hCpu, hK1, false) && ok;
-    ok = check_kernel("k4", run_k4, dA, dB, dC, hC, hCpu, hK1, false) && ok;
-    ok = check_kernel("k5", run_k5, dA, dB, dC, hC, hCpu, hK1, false) && ok;
-    ok = check_kernel("k7", run_k7, dA, dB, dC, hC, hCpu, hK1, false) && ok;
-    ok = check_kernel("k8", run_k8, dA, dB, dC, hC, hCpu, hK1, false) && ok;
+    if (do_verify)
+    {
+        printf("\n==== Correctness ====\n");
+        printf("limits: max|gpu-cpu| <= %.2f,  max|kernel-k1| <= %.1e\n",
+               CPU_MAX_ABS_LIMIT, VS_K1_MAX_ABS_LIMIT);
+        printf("cuBLAS is gated on max_vs_cpu only; its max_vs_k1 column is informational\n");
+        printf("%-8s %12s %12s %12s   %s\n", "kernel", "avg_vs_cpu", "max_vs_cpu", "max_vs_k1", "status");
 
-    CHECK_CUDA(cudaMemset(dC, 0, M * N * sizeof(float)));
-    gemm_cublas(handle, dA, dB, dC);
-    CHECK_CUDA(cudaMemcpy(hC, dC, M * N * sizeof(float), cudaMemcpyDeviceToHost));
-    ErrStats cublas_cpu = err_stats(hC, hCpu, M * N);
-    float cublas_k1 = err_stats(hC, hK1, M * N).max_abs;
-    bool cublas_pass = cublas_cpu.max_abs <= CPU_MAX_ABS_LIMIT;
-    printf("%-8s %12.6f %12.6f %12.6f   %s\n",
-           "cuBLAS", cublas_cpu.avg, cublas_cpu.max_abs, cublas_k1, cublas_pass ? "PASS" : "FAIL");
-    ok = cublas_pass && ok;
-    printf("correctness: %s\n", ok ? "PASS" : "FAIL");
+        ok = check_kernel("k1", run_k1, dA, dB, dC, hC, hCpu, hK1, true) && ok;
+        memcpy(hK1, hC, M * N * sizeof(float));
+        ok = check_kernel("k2", run_k2, dA, dB, dC, hC, hCpu, hK1, false) && ok;
+        ok = check_kernel("k3", run_k3, dA, dB, dC, hC, hCpu, hK1, false) && ok;
+        ok = check_kernel("k4", run_k4, dA, dB, dC, hC, hCpu, hK1, false) && ok;
+        ok = check_kernel("k5", run_k5, dA, dB, dC, hC, hCpu, hK1, false) && ok;
+        ok = check_kernel("k7", run_k7, dA, dB, dC, hC, hCpu, hK1, false) && ok;
+        ok = check_kernel("k8", run_k8, dA, dB, dC, hC, hCpu, hK1, false) && ok;
+
+        CHECK_CUDA(cudaMemset(dC, 0, M * N * sizeof(float)));
+        gemm_cublas(handle, dA, dB, dC);
+        CHECK_CUDA(cudaMemcpy(hC, dC, M * N * sizeof(float), cudaMemcpyDeviceToHost));
+        ErrStats cublas_cpu = err_stats(hC, hCpu, M * N);
+        float cublas_k1 = err_stats(hC, hK1, M * N).max_abs;
+        bool cublas_pass = cublas_cpu.max_abs <= CPU_MAX_ABS_LIMIT;
+        printf("%-8s %12.6f %12.6f %12.6f   %s\n",
+               "cuBLAS", cublas_cpu.avg, cublas_cpu.max_abs, cublas_k1, cublas_pass ? "PASS" : "FAIL");
+        ok = cublas_pass && ok;
+        printf("correctness: %s\n", ok ? "PASS" : "FAIL");
+    }
 
     float ms1 = bench(run_k1, dA, dB, dC);
     float ms2 = bench(run_k2, dA, dB, dC);
@@ -903,18 +920,22 @@ int main()
     CHECK_CUDA(cudaMalloc(&dBias, N * sizeof(float)));
     CHECK_CUDA(cudaMemcpy(dBias, hBias, N * sizeof(float), cudaMemcpyHostToDevice));
 
-    float *hCpuEpi = new float[M * N];
-    cpu_ref_epilogue(hA, hB, hBias, hCpuEpi);
+    if (do_verify)
+    {
+        float *hCpuEpi = new float[M * N];
+        cpu_ref_epilogue(hA, hB, hBias, hCpuEpi);
 
-    CHECK_CUDA(cudaMemset(dC, 0, M * N * sizeof(float)));
-    run_k6(dA, dB, dBias, dC);
-    CHECK_CUDA(cudaGetLastError());
-    CHECK_CUDA(cudaMemcpy(hC, dC, M * N * sizeof(float), cudaMemcpyDeviceToHost));
-    ErrStats epi = err_stats(hC, hCpuEpi, M * N);
-    bool epi_pass = epi.max_abs <= CPU_MAX_ABS_LIMIT;
-    printf("\n==== Epilogue (k6: bias + ReLU) ====\n");
-    printf("k6_epi  avg_vs_cpu %.6f  max_vs_cpu %.6f   %s\n", epi.avg, epi.max_abs, epi_pass ? "PASS" : "FAIL");
-    ok = epi_pass && ok;
+        CHECK_CUDA(cudaMemset(dC, 0, M * N * sizeof(float)));
+        run_k6(dA, dB, dBias, dC);
+        CHECK_CUDA(cudaGetLastError());
+        CHECK_CUDA(cudaMemcpy(hC, dC, M * N * sizeof(float), cudaMemcpyDeviceToHost));
+        ErrStats epi = err_stats(hC, hCpuEpi, M * N);
+        bool epi_pass = epi.max_abs <= CPU_MAX_ABS_LIMIT;
+        printf("\n==== Epilogue (k6: bias + ReLU) ====\n");
+        printf("k6_epi  avg_vs_cpu %.6f  max_vs_cpu %.6f   %s\n", epi.avg, epi.max_abs, epi_pass ? "PASS" : "FAIL");
+        ok = epi_pass && ok;
+        delete[] hCpuEpi;
+    }
 
     for (int i = 0; i < WARMUP; i++)
         run_k6(dA, dB, dBias, dC);
@@ -936,7 +957,6 @@ int main()
 
     cudaFree(dBias);
     delete[] hBias;
-    delete[] hCpuEpi;
 
     cublasDestroy(handle);
     cudaFree(dA);

@@ -1,8 +1,13 @@
 # 矩阵乘法 GEMM — CUTLASS 级（阶段 3）
 
-在 WMMA tensor core GEMM 基础上补齐 CUTLASS 级三大组件：**epilogue 融合**、**CTA swizzle**、**多 stage 流水线**。全部实现在 `wmma_gemm.cu` 一条 k1→k8 迭代链里，1024³、FP16 in / FP32 acc / FP32 out，RTX 5060 Laptop（sm_120，26 SM，32 MB L2）。
+在 WMMA tensor core GEMM 基础上补齐 CUTLASS 级三大组件：**epilogue 融合**、**CTA swizzle**、**多 stage 流水线**。全部实现在 `wmma_gemm.cu` 一条 k1→k8 迭代链里，FP16 in / FP32 acc / FP32 out，RTX 5060 Laptop（sm_120，26 SM，32 MB L2）。
 
-编译：`nvcc -O3 -std=c++17 -arch=sm_120 -lineinfo wmma_gemm.cu -o wmma_gemm.exe -lcublas`
+编译（尺寸用 `-DGEMM_M/N/K` 覆盖，默认 1024；>4096 自动跳过 CPU 三重循环验证只跑性能）：
+
+```
+nvcc -O3 -std=c++17 -arch=sm_120 -lineinfo wmma_gemm.cu -o wmma_gemm.exe -lcublas
+nvcc -O3 -std=c++17 -arch=sm_120 -lineinfo -DGEMM_M=8192 -DGEMM_N=8192 -DGEMM_K=8192 wmma_gemm.cu -o wmma_gemm_8192.exe -lcublas
+```
 
 ## 迭代链（1024³ 实测，cudaEvent，WARMUP=10 / REPS=100）
 
@@ -20,6 +25,20 @@
 
 正确性：所有 kernel `max|gpu-cpu| ≤ 0.05`、`max|kernel-k1| ≤ 1e-3`，全 PASS。
 
+## 迭代链（8192³，A+B=256 MB 塞不进 L2）
+
+| Kernel | Latency | TFLOPS | % of cuBLAS |
+| ------ | ------ | ------ | ----------- |
+| k1 | 513210 us | 2.1 | 6.3% |
+| k2 | 201697 us | 5.5 | 16.1% |
+| k3 | 169625 us | 6.5 | 19.2% |
+| k4 | 96065 us | 11.4 | 33.8% |
+| k5 | 54823 us | 20.1 | 59.3% |
+| k6 | 74907 us | 14.7 | 43.4% |
+| k7 | 55331 us | 19.9 | 58.8% |
+| k8 | 56408 us | 19.5 | 57.6% |
+| cuBLAS | 32514 us | 33.8 | 100.0% |
+
 ## 三大组件逐个拆
 
 ### 1. Epilogue 融合（k6）—— 融合换带宽
@@ -28,20 +47,27 @@ k5 算完 accumulator 直接 `store_matrix_sync` 写回 global。k6 改成：acc
 
 代价：多一次 shared 写入和读出，GEMM 纯算力视角从 92.00 us 升到 118.88 us。但真实收益是**省掉一次 elementwise kernel 的启动开销和 C 的额外 HBM 往返**——单测 GEMM 时看是负收益，融合进完整网络时是正收益。这是 CUTLASS epilogue 的本质：`GEMM + bias + 激活` 一个 kernel 搞定。
 
-### 2. CTA swizzle（k7）—— 1024³ 无收益
+### 2. CTA swizzle（k7）—— 1024³ 与 8192³ 都无收益
 
 把 `blockIdx.x` 与 `blockIdx.y` 低 3 位异或，打散相邻 CTA 的列 tile 排布，缓解 L2 slice 冲突（CUTLASS rasterization）。
 
-实测 92.72 us ≈ k5 的 92.00 us，**几乎零收益**。根因：1024³ 的 A+B+C 总共 12 MB，32 MB L2 全装得下，没有 L2 冲突可缓解。swizzle 的收益要到大矩阵（tile 塞不进 L2、多个 CTA 抢同一 slice）才体现。
+- 1024³：92.72 us ≈ k5 的 92.00 us，零收益（数据全在 L2，无冲突可缓解）。
+- 8192³：55331 us ≈ k5 的 54823 us，依然零收益。
 
-### 3. 多 stage 流水线（k8）—— 1024³ 回退
+**根因（8192³ 验证后修正）**：8192³ 的 A+B=256 MB 已塞不进 32 MB L2，此时瓶颈转移到 DRAM 带宽——swizzle 改善的是 L2 slice 冲突，而 L2 已经不是主要瓶颈了。swizzle 在这个规模区间内帮不上忙。
+
+### 3. 多 stage 流水线（k8）—— 1024³ 与 8192³ 都回退
 
 双缓冲扩成 3 级 stage：prologue 预取前 2 个 stage，循环内 `wait_prior(1)` 只等最老 stage 就绪，在途 cp.async 指令更多。
 
-实测 99.61 us，比 k5 还慢。根因：1024³ 的 K 只有 1024（64 个 BK=16 步），流水线填充/排空的开销占比高；且访存本就不是瓶颈（数据在 L2 里），多 stage 靠藏访存延迟吃饭，自然用不上。
+- 1024³：99.61 us，比 k5 慢 8%。
+- 8192³：56408 us，比 k5 慢 3%。
+
+**根因**：每个 block 有 128 threads（4 warps），warp 间切换已经足够隐藏访存延迟——多 stage 靠"更深的软件流水线藏延迟"吃饭，但延迟早被 warp-level 并行藏掉了。额外 stage 只增加 shared memory 占用（As/Bs 各 3 份）和 prologue 填充开销。
 
 ## 结论
 
-1. **k5（register blocking + 双缓冲）是 GEMM 主体的最优解**，23.3 TFLOPS 已到 cuBLAS 的 80.9%。
-2. **epilogue / swizzle / multistage 三个"高级组件"在 1024³ 都是负收益或零收益**——这不是 bug，是 1024³ 太小：数据全在 L2，访存不是瓶颈，靠藏访存延迟的优化全部失效。
-3. 这条结论和阶段 1 int4 GEMM 的 v3 进阶实验**完全一致**：swizzle、relay、multi-stage 对 int4 全无收益，根因同为"访存非瓶颈"。CUTLASS 级优化要在大矩阵（≥ 8192³、塞不进 L2）才有意义。
+1. **k5（register blocking + 双缓冲）是 GEMM 主体的最优解**——1024³ 达 cuBLAS 的 80.9%，8192³ 达 59.3%。
+2. **swizzle / multistage 两个"高级组件"在 1024³ 和 8192³ 都无收益或回退**。起初以为"1024³ 太小、数据在 L2 里所以没用"，但 8192³ 验证推翻了这条假设——数据塞不进 L2 后，瓶颈变成 DRAM 带宽（swizzle 帮不上）和 warp 调度（multistage 的活早被 warp 并行干完了）。
+3. **这条负结果和阶段 1 int4 GEMM 的 v3 进阶实验同源**：swizzle / relay / multi-stage 这些"访存优化"在 tensor core GEMM 上收益很薄——WMMA 本身已把访存压力摊薄，真正的瓶颈在计算密度和指令调度，不在访存。
+4. 要逼出这些组件的收益，需换场景：更大的 K 方向复用（CUTLASS 的 256-bit 加载 + 8×8 CTA swizzle tile 分组）、更深的 epilogue 链（bias+residual+layernorm）、或非 WMMA 的 mma.sync 路径。当前 WMMA + 4-warp 配置下，它们就是负资产。
