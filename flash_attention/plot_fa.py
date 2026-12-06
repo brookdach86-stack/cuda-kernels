@@ -7,7 +7,7 @@ versions = ['v0\nscalar tiling', 'v1\nQK^T WMMA only', 'v2\nS+O full WMMA']
 latency_ms = [0.121, 0.574, 0.043]
 colors = ['#4C72B0', '#C44E52', '#55A868']
 
-fig, ax = plt.subplots(figsize=(9, 5))
+fig, ax = plt.subplots(figsize=(10, 3.8))
 bars = ax.bar(versions, latency_ms, color=colors, width=0.55, edgecolor='black', linewidth=0.8)
 
 for bar, val in zip(bars, latency_ms):
@@ -32,5 +32,5 @@ plt.tight_layout()
 outdir = r'D:\gpgpu-systems\cuda-kernels\figures'
 os.makedirs(outdir, exist_ok=True)
 out = os.path.join(outdir, 'fig7_flashattention_v0v2.png')
-plt.savefig(out, dpi=150)
+plt.savefig(out, dpi=150, bbox_inches='tight')
 print('saved', out)
