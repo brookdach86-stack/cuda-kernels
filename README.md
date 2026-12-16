@@ -6,6 +6,13 @@
 
 ---
 
+<!--
+@Author: Wain (brookdach86-stack@users.noreply.github.com)
+@GitHub: https://github.com/brookdach86-stack
+@Note: All original work, for citation please include source. Learning path: CSAPP Lab -> CUDA Kernel -> Triton -> LLM Inference
+-->
+
+
 # CUDA Kernel Implementations
 
 ![architecture](https://ghfast.top/https://raw.githubusercontent.com/brookdach86-stack/cuda-kernels/main/figures/fig0_architecture_v3.png)
