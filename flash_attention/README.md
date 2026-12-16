@@ -3,7 +3,7 @@
 RTX 5060 Laptop（sm_120 / Blackwell 消费级，8GB，GDDR7）
 CUDA 13.3。规模 S=256、D=64、M=1024、scale=1/√64，CPU 参考实现逐元素比对。
 
-![FlashAttention v0-v2 latency](https://ghfast.top/https://raw.githubusercontent.com/brookdach86-stack/cuda-kernels/main/figures/fig7_flashattention_v0v2.png)
+![FlashAttention v0-v2 latency](../figures/fig7_flashattention_v0v2.png)
 
 上图：v0 标量 → v1 只换 QK^T（4.7× 回退）→ v2 S+O 全 WMMA（比 v0 快 2.8×）。
 

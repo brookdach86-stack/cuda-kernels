@@ -15,7 +15,7 @@
 
 # CUDA Kernel Implementations
 
-![architecture](https://ghfast.top/https://raw.githubusercontent.com/brookdach86-stack/cuda-kernels/main/figures/fig0_architecture_v3.png)
+![architecture](./figures/fig0_architecture_v3.png)
 
 单卡RTX 5060 Laptop上手写CUDA kernel——从vector add一路到Tensor Core WMMA。每个kernel都有V0→final迭代链，用Nsight Compute在每一步定位硬件瓶颈。
 
@@ -94,7 +94,7 @@ Warp是CUDA最小执行单位——32 个 thread 同步调度。Shuffle在regist
 
 ## 5. Reduce V0→V7
 
-![reduce](https://ghfast.top/https://raw.githubusercontent.com/brookdach86-stack/cuda-kernels/main/figures/fig1_reduce_evolution_v2.png)
+![reduce](./figures/fig1_reduce_evolution_v2.png)
 
 | Version | 改了什么 | Latency (N=16M) | 备注 |
 | ------ | --------- | ------ | ---- |
@@ -132,7 +132,7 @@ RTX 5060 Laptop上测，N = 1<<24 = 16M，cudaEvent计时 + Nsight Compute profi
 
 ## 6. SoftMax
 
-![softmax](https://ghfast.top/https://raw.githubusercontent.com/brookdach86-stack/cuda-kernels/main/figures/fig2_softmax_v2.png)
+![softmax](./figures/fig2_softmax_v2.png)
 
 | Version | 改了什么 | Latency (N=8192, C=4096) |
 | ------ | --------- | ------ |
@@ -184,7 +184,7 @@ V0 Occupancy 96.87%但最慢——一个thread一行串行扫描C=2048个元素�
 
 ## 8. GEMM V1→V4（Nsight Compute实测）
 
-![gemm](https://ghfast.top/https://raw.githubusercontent.com/brookdach86-stack/cuda-kernels/main/figures/fig3_gemm_v4.png)
+![gemm](./figures/fig3_gemm_v4.png)
 
 RTX 5060 Laptop，CUDA 12.x。所有size都用Nsight Compute测（ncu计时包含profiling overhead，比cudaEvent长）。
 
@@ -288,7 +288,7 @@ V4的小32×32 tile导致数据load完立刻从L1被evict；V3的128×128 tile�
 
 ## 9. Tensor Core GEMM (WMMA) → CUTLASS 级 GEMM — 阶段 3
 
-![gemm_k8](https://ghfast.top/https://raw.githubusercontent.com/brookdach86-stack/cuda-kernels/main/figures/fig6_gemm_tflops_k8_v2.png)
+![gemm_k8](./figures/fig6_gemm_tflops_k8_v2.png)
 
 RTX 5060 Laptop，CUDA 12.x，FP32累加。REPS=100取平均；4096³以上跳过CPU验证（太慢）。
 
@@ -347,7 +347,7 @@ k5 在 1024³ 是 92.00 us（23.3 TFLOPS，80.9% of cuBLAS），8192³ 是 54823
 
 ## 11. INT4 GEMM (W4A16) — 阶段 1
 
-![int4_gemm](https://ghfast.top/https://raw.githubusercontent.com/brookdach86-stack/cuda-kernels/main/figures/fig4_int4_gemm_v3.png)
+![int4_gemm](./figures/fig4_int4_gemm_v3.png)
 
 `int4_gemm/`：W4A16 GEMM，从 naive 解包一路到原生 s4 张量核 `mma.sync.aligned.m16n8k64.row.col.s32.s4.s4.s32`。1024³ 从 5.342 ms 压到 0.171 ms（31×）。
 
@@ -378,4 +378,4 @@ CUTLASS 级 GEMM（阶段 3 主体，k1→k8）见第 9 节。FlashAttention 的
 
 **关键负结果**：v1 只把 S 搬进 tensor core、O 仍是标量，反而比 v0 慢 4.7×——每 warp 只有 16 线程活跃做 softmax/O，且 S 的 store/load 开销倒挂。tensor core 优势必须「两条 GEMM 一起搬」才成立。这条结论直接反推后续 Triton/FP8 版 FlashAttention 的融合粒度取舍。
 
-![FlashAttention v0-v2](https://ghfast.top/https://raw.githubusercontent.com/brookdach86-stack/cuda-kernels/main/figures/fig7_flashattention_v0v2.png)
+![FlashAttention v0-v2](./figures/fig7_flashattention_v0v2.png)
